@@ -1,0 +1,55 @@
+# Monthly-revenue screen (選股表 + ETF配息 + 周轉率).
+# 08:37 UTC = 16:37 Taiwan, Mon-Fri. FinMind token: repo Settings > Secrets > Actions > FINMIND_TOKEN.
+name: rev-daily
+
+on:
+  schedule:
+    - cron: "37 8 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "update = 全部更新；turnover = 只更新周轉率；build = 只重算網頁（改 rev/config.json 後）"
+        type: choice
+        options: [update, turnover, build]
+        default: update
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-commit
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: pip install -r requirements.txt
+
+      - name: Run
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+        run: python -m rev.main "${{ github.event.inputs.mode || 'update' }}"
+
+      - name: Commit results
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data docs
+          if git diff --cached --quiet; then
+            echo "nothing changed"; exit 0
+          fi
+          git commit -m "rev: update $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 10
+          done
+          exit 1
