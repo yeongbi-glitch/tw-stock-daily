@@ -1,0 +1,67 @@
+name: connection-test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Test data sources
+        shell: python
+        run: |
+          import time
+          import urllib.request
+          import urllib.parse
+          from datetime import datetime, timedelta, timezone
+
+          tw_now = datetime.now(timezone(timedelta(hours=8)))
+          day = tw_now.date() - timedelta(days=1)
+          while day.weekday() >= 5:
+              day -= timedelta(days=1)
+          slash = day.strftime("%Y/%m/%d")
+          compact = day.strftime("%Y%m%d")
+          print(f"Test date: {slash}\n")
+
+          UA = {"User-Agent": "Mozilla/5.0"}
+
+          def fetch(url, post=None):
+              data = urllib.parse.urlencode(post).encode() if post else None
+              req = urllib.request.Request(url, data=data, headers=UA)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return r.status, r.read().decode("utf-8", "replace")
+              except urllib.error.HTTPError as e:
+                  return e.code, ""
+              except Exception as e:
+                  return 0, repr(e)
+
+          tests = [
+              ("期交所 台指期行情", "https://www.taifex.com.tw/cht/3/futDailyMarketReport",
+               {"queryType": "2", "marketCode": "0", "commodity_id": "TX", "queryDate": slash}, "TX"),
+              ("期交所 三大法人期貨", "https://www.taifex.com.tw/cht/3/futContractsDate",
+               {"queryType": "1", "doQuery": "1", "queryDate": slash}, "外資"),
+              ("期交所 選擇權買賣權", "https://www.taifex.com.tw/cht/3/callsAndPutsDate",
+               {"queryType": "1", "doQuery": "1", "queryDate": slash, "commodityId": "TXO"}, "外資"),
+              ("證交所 OpenAPI 行情", "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", None, "2330"),
+              ("證交所 OpenAPI 月營收", "https://openapi.twse.com.tw/v1/opendata/t187ap05_L", None, "2330"),
+              ("證交所 法人買賣超 T86",
+               "https://www.twse.com.tw/rwd/zh/fund/T86?selectType=ALLBUT0999&response=json&date=" + compact,
+               None, '"stat":"OK"'),
+              ("櫃買 OpenAPI 行情", "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes", None, "SecuritiesCompanyCode"),
+              ("FinMind 股價",
+               "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=2330&start_date="
+               + (day - timedelta(days=7)).isoformat(), None, '"status":200'),
+          ]
+
+          ok_count = 0
+          for name, url, post, expect in tests:
+              status, body = fetch(url, post)
+              passed = status == 200 and expect in body
+              ok_count += passed
+              note = "" if passed else (body[:120].replace("\n", " ") if status else body[:120])
+              print(f"{'PASS' if passed else 'FAIL'}  HTTP {status:<3}  {len(body):>8} bytes  {name}  {note}")
+              time.sleep(3)
+
+          print(f"\n{ok_count}/{len(tests)} sources reachable")
