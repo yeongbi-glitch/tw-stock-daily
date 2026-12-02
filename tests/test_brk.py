@@ -81,13 +81,25 @@ class Rules(unittest.TestCase):
         del b[DAYS[BO - 3]]
         self.assertIsNone(signals.detect(b, DAYS, DAYS[BO], CFG))
 
-    def test_trust_filter(self):
-        scan = lambda trust, ok: signals.scan_day(DAYS[BO], STOCKS, self.h, trust, ok, CFG)
-        self.assertEqual(len(scan({'2330': 5, '3105': 5}, {'TWSE': True, 'TPEX': True})), 2)
-        self.assertEqual([r['代號'] for r in scan({'2330': 5}, {'TWSE': True, 'TPEX': True})], ['2330'])
-        rows = scan({}, {'TWSE': False, 'TPEX': False})         # missing data -> condition skipped
+    def test_chips_filter(self):
+        ok = {'TWSE': True, 'TPEX': True}
+        scan = lambda chips, okm=ok, cfg=CFG: signals.scan_day(DAYS[BO], STOCKS, self.h, chips, okm, cfg)
+        both = {'2330': (10, 5), '3105': (10, 5)}
+        self.assertEqual(len(scan(both)), 2)
+        # 且: 3105 has trust only -> dropped
+        only_trust = {'2330': (10, 5), '3105': (-10, 5)}
+        self.assertEqual([r['代號'] for r in scan(only_trust)], ['2330'])
+        # 或: either one is enough
+        self.assertEqual(len(scan(only_trust, cfg={**CFG, '法人條件': '或'})), 2)
+        # foreign switched off -> trust alone decides
+        self.assertEqual(len(scan(only_trust, cfg={**CFG, '啟用_外資條件': False})), 2)
+        # both switched off -> no institutional rule
+        self.assertEqual(len(scan({}, cfg={**CFG, '啟用_外資條件': False, '啟用_投信條件': False})), 2)
+        # data missing -> condition skipped, values left empty
+        rows = scan({}, {'TWSE': False, 'TPEX': False})
         self.assertEqual(len(rows), 2)
-        self.assertIsNone(rows[0]['投信(張)'])
+        self.assertIsNone(rows[0]['外資(張)'])
+        self.assertEqual(scan(both)[0]['外資(張)'], 10)
 
     def test_follow_up(self):
         t = signals.follow_up(self.h.series('2330'), DAYS[BO], 110.0, 101.0, 5)
@@ -126,7 +138,7 @@ class Pipeline(unittest.TestCase):
                 mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
                 mock.patch.object(market, 'electronics', lambda cfg: STOCKS),
                 mock.patch.object(market, 'prices_of_day', fake_prices),
-                mock.patch.object(market, 'trust_of_day', lambda d: ({'2330': 300, '3105': 20}, True, True)),
+                mock.patch.object(market, 'chips_of_day', lambda d: ({'2330': (800, 300), '3105': (50, 20)}, True, True)),
             ]
             for p in patches:
                 p.start()
@@ -163,7 +175,7 @@ class Pipeline(unittest.TestCase):
                 mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
                 mock.patch.object(market, 'electronics', lambda cfg: STOCKS),
                 mock.patch.object(market, 'prices_of_day', fake_prices),
-                mock.patch.object(market, 'trust_of_day', lambda d: ({'2330': 300, '3105': 20}, True, True)),
+                mock.patch.object(market, 'chips_of_day', lambda d: ({'2330': (800, 300), '3105': (50, 20)}, True, True)),
                 mock.patch.object(main, 'last_wanted_day', lambda now: DAYS[-1]),
                 mock.patch('builtins.print'),
             ]
