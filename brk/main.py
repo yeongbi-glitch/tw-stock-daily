@@ -2,6 +2,7 @@
 
   python -m brk.main            # update: download missing days, rescan the last days, rebuild the page
   python -m brk.main backfill   # also download older days until 回補交易日 days are stored (first run)
+  python -m brk.main rescan     # backfill, then scan every stored day (fills the statistics at once)
   python -m brk.main build      # rebuild the page only (after editing brk/config.json display items)
 
 Every step is repeatable: running twice on the same day gives the same files.
@@ -128,7 +129,7 @@ def download(hist, stocks, days):
 
 
 # ------------------------------------------------------------------ main steps
-def update(backfill=False):
+def update(backfill=False, rescan_all=False):
     now = datetime.now(TW)
     cfg = load_config()
     n = cfg['追蹤天數']
@@ -152,13 +153,20 @@ def update(backfill=False):
     if len(trade_days) < max(cfg['新高天數'], cfg['均量天數']) + 1:
         notes.append(f'歷史只有 {len(trade_days)} 個交易日，不足判斷新高（請執行 backfill）')
 
-    # rescan the last few days: late TPEx / trust data are picked up on the next run
-    rescan = trade_days[-cfg['重掃交易日']:]
+    # rescan the last few days: late TPEx / trust data are picked up on the next run.
+    # rescan_all: every day that has a full look-back window (about 5 s per day for the trust data)
+    if rescan_all:
+        rescan = trade_days[max(cfg['新高天數'], cfg['均量天數']):]
+    else:
+        rescan = trade_days[-cfg['重掃交易日']:]
     found = []
     trust_note = []
     for day in rescan:
         trust, tw_ok, otc_ok = market.trust_of_day(day)
-        found += signals.scan_day(day, stocks, hist, trust, {'TWSE': tw_ok, 'TPEX': otc_ok}, cfg)
+        day_rows = signals.scan_day(day, stocks, hist, trust, {'TWSE': tw_ok, 'TPEX': otc_ok}, cfg)
+        found += day_rows
+        if rescan_all:
+            print(f'{day}: scanned, {len(day_rows)} breakout(s)')
         if not (tw_ok and otc_ok):
             trust_note.append(f'{day:%m/%d} ' + ('上櫃缺' if tw_ok else '上市櫃缺'))
 
@@ -177,6 +185,8 @@ def update(backfill=False):
     status.update({'行情資料日': last, '歷史交易日數': len(trade_days), '電子股檔數': len(stocks),
                    '投信資料': '完整' if not trust_note else '缺：' + '、'.join(trust_note)})
     text = f'新增 {added} 個交易日，{last} 突破 {sum(1 for r in found if r["日期"] == last)} 檔'
+    if rescan_all:
+        text += f'（重掃 {len(rescan)} 個交易日，共 {len(found)} 筆訊號）'
     if notes or trust_note:
         status['結果'] = 'PARTIAL: ' + text + ('；' + '；'.join(notes) if notes else '')
     else:
@@ -203,6 +213,8 @@ def main(argv):
         return update()
     if cmd == 'backfill':
         return update(backfill=True)
+    if cmd == 'rescan':
+        return update(backfill=True, rescan_all=True)
     if cmd == 'build':
         build()
         return 0
