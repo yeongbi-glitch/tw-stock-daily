@@ -22,7 +22,8 @@
 
 - 手機看：https://yeongbi-glitch.github.io/tw-stock-daily/brk/
 - 排程：週一～五 17:07、18:37（台灣時間，第二次是上櫃／投信資料晚公布時補抓）
-- **第一次使用**：Actions → brk-daily → Run workflow → `backfill`（回補約 30 個交易日，約 5 分鐘）
+- **第一次使用**：Actions → brk-daily → Run workflow → `backfill`（回補約 55 個交易日）
+- **補齊歷史統計**：`rescan` = 回補後把每個交易日都重掃一次（約 35 個交易日的訊號，約 5～8 分鐘）
 - 條件：收盤 > 前 20 日最高價、量 ≥ 20 日均量 × 2、投信買超、均量 ≥ 500 張、股價 ≥ 10（`brk/config.json`）
 - 追蹤：突破後 D1～D5 收盤漲跌% 與是否站穩突破價，滿 5 天標記 有效突破／假突破／震盪後站回
 
