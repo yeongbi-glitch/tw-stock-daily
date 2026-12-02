@@ -153,6 +153,33 @@ class Pipeline(unittest.TestCase):
                 for p in patches:
                     p.stop()
 
+    def test_rescan_all(self):
+        """One rescan run on a full history finds the old breakout already tracked to D5."""
+        with tempfile.TemporaryDirectory() as tmp:
+            patches = [
+                mock.patch.object(history, 'PRICES', os.path.join(tmp, 'h.csv')),
+                mock.patch.object(history, 'DAYS', os.path.join(tmp, 'd.csv')),
+                mock.patch.object(main, 'SIGNALS', os.path.join(tmp, 's.csv')),
+                mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
+                mock.patch.object(market, 'electronics', lambda cfg: STOCKS),
+                mock.patch.object(market, 'prices_of_day', fake_prices),
+                mock.patch.object(market, 'trust_of_day', lambda d: ({'2330': 300, '3105': 20}, True, True)),
+                mock.patch.object(main, 'last_wanted_day', lambda now: DAYS[-1]),
+                mock.patch('builtins.print'),
+            ]
+            for p in patches:
+                p.start()
+            try:
+                self.assertEqual(main.main(['x', 'rescan']), 0)
+                rows = main.load_signals()
+                self.assertEqual({r['代號']: r['狀態'] for r in rows}, {'2330': '有效突破', '3105': '假突破'})
+                self.assertIn('重掃', main.load_json('status.json', {})['結果'])
+                main.main(['x', 'rescan'])               # repeatable
+                self.assertEqual(len(main.load_signals()), 2)
+            finally:
+                for p in patches:
+                    p.stop()
+
 
 if __name__ == '__main__':
     unittest.main()
