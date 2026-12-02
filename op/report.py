@@ -140,7 +140,7 @@ def render(rows, p, now):
 </head>
 <body>
 <main>
-  <nav style="font-size:13px;margin-bottom:6px"><a href="rev/">月營收選股 →</a></nav>
+  <nav style="font-size:13px;margin-bottom:6px"><a href="rev/">月營收選股 →</a>　<a href="brk/">電子股突破 →</a></nav>
   <h1>台指期籌碼多空判斷</h1>
   <div class="muted">資料日 {last["A"].isoformat()}　·　頁面更新 {now.strftime("%Y-%m-%d %H:%M")}（台灣時間）</div>
 
