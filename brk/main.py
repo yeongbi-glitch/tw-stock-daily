@@ -6,17 +6,21 @@
   python -m brk.main build      # rebuild the page only (after editing brk/config.json display items)
 
 Every step is repeatable: running twice on the same day gives the same files.
+A run stops downloading after 單次執行上限_分 minutes and saves what it has; the next run
+(backfill / rescan / the daily update) continues from there. Institutional data are cached in
+data/brk_chips.csv, so a rescan after a config change needs almost no downloads.
 """
 import csv
 import json
 import os
 import sys
+import time as clock
 from datetime import datetime, time, timedelta, timezone
 
 from rev.net import log
 
 from . import market, report, signals
-from .history import History
+from .history import ChipStore, History
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
 OUT = os.path.join(ROOT, 'docs', 'brk')
@@ -26,6 +30,7 @@ TW = timezone(timedelta(hours=8))
 READY_AFTER = time(14, 30)          # same cut-off as op/main.py
 MAX_GAP_WEEKDAYS = 15               # normal update looks back at most this many weekdays
 REFILL_TPEX_DAYS = 10               # retry TPEx for recent days where only TWSE was stored
+SAVE_EVERY_DAYS = 10                # write progress to disk this often while downloading
 BACKFILL_HOLIDAY_RATIO = 0.1            # ~10 % extra weekdays cover market holidays
 
 
@@ -111,9 +116,27 @@ def days_to_fetch(hist, end, backfill, cfg):
     return sorted(set(wanted) | set(refill))
 
 
-def download(hist, stocks, days):
+class Budget:
+    """Wall-clock limit for one run, so the workflow can still commit what was done."""
+
+    def __init__(self, minutes):
+        self.end = clock.monotonic() + minutes * 60
+
+    def left(self):
+        return clock.monotonic() < self.end
+
+
+def download(hist, stocks, days, budget, keep):
+    """Newest day first, so an interrupted back-fill still has the recent days.
+    Returns (days added, days not reached)."""
     added = 0
-    for day in days:
+    days = sorted(days, reverse=True)
+    for i, day in enumerate(days):
+        if not budget.left():
+            hist.save(keep)
+            return added, len(days) - i
+        if i and i % SAVE_EVERY_DAYS == 0:
+            hist.save(keep)
         tw, otc = market.prices_of_day(day, stocks)
         if not tw:
             print(f'{day}: no TWSE data (holiday or not published yet)')
@@ -125,7 +148,21 @@ def download(hist, stocks, days):
             log('WARN', f'突破：{day} 上櫃行情無法取得，下次執行再補')
         added += 1
         print(f'{day}: TWSE {len(tw)}  TPEX {len(otc)}')
-    return added
+    hist.save(keep)
+    return added, 0
+
+
+def chips_for(day, store, codes, budget):
+    """(chips, twse_ok, tpex_ok) from the cache, else downloaded; None when out of time."""
+    cached = store.get(day)
+    if cached is not None:
+        return cached, True, True
+    if not budget.left():
+        return None
+    chips, tw_ok, otc_ok = market.chips_of_day(day)
+    if tw_ok and otc_ok:
+        store.put(day, chips, codes)
+    return chips, tw_ok, otc_ok
 
 
 # ------------------------------------------------------------------ main steps
@@ -136,6 +173,7 @@ def update(backfill=False, rescan_all=False):
     status = load_json('status.json', {})
     status['上次執行'] = now.strftime('%Y-%m-%d %H:%M:%S')
 
+    notes = []
     stocks = market.electronics(cfg)
     if not stocks:
         status['結果'] = 'FAIL: 無法取得電子股清單（頁面維持上次內容）'
@@ -144,12 +182,15 @@ def update(backfill=False, rescan_all=False):
         build()
         return 0                     # like rev: keep the page, show FAIL in its status
 
+    budget = Budget(cfg['單次執行上限_分'])
+    keep = cfg['歷史保留交易日']
     hist = History.load()
-    added = download(hist, stocks, days_to_fetch(hist, last_wanted_day(now), backfill, cfg))
-    hist.save(cfg['歷史保留交易日'])
+    added, not_reached = download(hist, stocks, days_to_fetch(hist, last_wanted_day(now), backfill, cfg),
+                                  budget, keep)
+    if not_reached:
+        notes.append(f'時間到，還有 {not_reached} 天行情沒下載，請再執行一次（會接續）')
 
     trade_days = hist.trade_days()
-    notes = []
     if len(trade_days) < max(cfg['新高天數'], cfg['均量天數']) + 1:
         notes.append(f'歷史只有 {len(trade_days)} 個交易日，不足判斷新高（請執行 backfill）')
 
@@ -159,19 +200,28 @@ def update(backfill=False, rescan_all=False):
         rescan = trade_days[max(cfg['新高天數'], cfg['均量天數']):]
     else:
         rescan = trade_days[-cfg['重掃交易日']:]
-    found = []
-    chip_note = []
-    for day in rescan:
-        chips, tw_ok, otc_ok = market.chips_of_day(day)
+    store = ChipStore.load()
+    found, scanned, chip_note = [], [], []
+    for i, day in enumerate(sorted(rescan, reverse=True)):
+        got = chips_for(day, store, stocks, budget)
+        if got is None:
+            continue                                 # out of time: this day keeps its old signals
+        chips, tw_ok, otc_ok = got
         day_rows = signals.scan_day(day, stocks, hist, chips, {'TWSE': tw_ok, 'TPEX': otc_ok}, cfg)
         found += day_rows
+        scanned.append(day)
         if rescan_all:
             print(f'{day}: scanned, {len(day_rows)} breakout(s)')
         if not (tw_ok and otc_ok):
             chip_note.append(f'{day:%m/%d} ' + ('上櫃缺' if tw_ok else '上市櫃缺'))
+        if i and i % SAVE_EVERY_DAYS == 0:
+            store.save(keep)
+    store.save(keep)
+    if len(scanned) < len(rescan):
+        notes.append(f'時間到，還有 {len(rescan) - len(scanned)} 天沒重掃，請再執行一次（會接續）')
 
-    keep = {d.isoformat() for d in rescan}
-    rows = [r for r in load_signals() if r['日期'] not in keep] + found
+    done_days = {d.isoformat() for d in scanned}
+    rows = [r for r in load_signals() if r['日期'] not in done_days] + found
     for r in rows:
         if (r.get('追蹤天數') or 0) < n:
             series = hist.series(r['代號'])
@@ -187,7 +237,7 @@ def update(backfill=False, rescan_all=False):
                    + (f' 等 {len(chip_note)} 天' if len(chip_note) > 5 else '')})
     text = f'新增 {added} 個交易日，{last} 突破 {sum(1 for r in found if r["日期"] == last)} 檔'
     if rescan_all:
-        text += f'（重掃 {len(rescan)} 個交易日，共 {len(found)} 筆訊號）'
+        text += f'（重掃 {len(scanned)}/{len(rescan)} 個交易日，本次 {len(found)} 筆訊號）'
     if notes or chip_note:
         status['結果'] = 'PARTIAL: ' + text + ('；' + '；'.join(notes) if notes else '')
     else:

@@ -67,3 +67,48 @@ class History:
     def series(self, code):
         """Ascending [(date, o, h, l, c, lots)] of one stock."""
         return [(d, *self.bars[d][code]) for d in sorted(self.bars) if code in self.bars[d]]
+
+
+CHIPS = os.path.join(ROOT, 'data', 'brk_chips.csv')
+DAY_MARK = '#'
+
+
+class ChipStore:
+    """Institutional net buy per day, so a rescan never downloads the same day twice.
+
+    data/brk_chips.csv  日期,代號,外資,投信     (lots, electronics only)
+    A day is stored only when both TWSE and TPEx answered; a day with a missing market is
+    downloaded again on the next run.
+    """
+
+    def __init__(self):
+        self.days = {}        # {date: {code: (foreign, trust)}}
+
+    @classmethod
+    def load(cls):
+        s = cls()
+        if os.path.exists(CHIPS):
+            with open(CHIPS, encoding='utf-8-sig', newline='') as f:
+                for r in csv.DictReader(f):
+                    day = s.days.setdefault(date.fromisoformat(r['日期']), {})
+                    if r['代號'] != DAY_MARK:
+                        day[r['代號']] = (int(r['外資']), int(r['投信']))
+        return s
+
+    def save(self, keep_days):
+        keep = sorted(self.days, reverse=True)[:keep_days]
+        os.makedirs(os.path.dirname(CHIPS), exist_ok=True)
+        with open(CHIPS, 'w', encoding='utf-8-sig', newline='') as f:
+            w = csv.writer(f)
+            w.writerow(['日期', '代號', '外資', '投信'])
+            for d in keep:
+                w.writerow([d.isoformat(), DAY_MARK, 0, 0])      # day stored even with no rows
+                for code in sorted(self.days[d]):
+                    w.writerow([d.isoformat(), code, *self.days[d][code]])
+
+    def get(self, day):
+        return self.days.get(day)
+
+    def put(self, day, chips, codes):
+        """Keep only the scanned stocks; an empty dict still marks the day as downloaded."""
+        self.days[day] = {c: v for c, v in chips.items() if c in codes}
