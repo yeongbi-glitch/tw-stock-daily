@@ -3,7 +3,9 @@
 A stock breaks out on day T when all hold:
   1. close(T) > highest high of the previous 新高天數 trading days (T itself excluded)
   2. volume(T) >= average volume of the previous 均量天數 days x 量能倍數
-  3. trust net buy(T) >= 投信買超_張   (skipped when the trust data is missing and 投信缺資料時略過條件)
+  3. institutional net buy(T): 投信 >= 投信買超_張 and/or 外資 >= 外資買超_張
+     (法人條件 "且" = every enabled one, "或" = any enabled one;
+      skipped when the data is missing and 法人缺資料時略過條件)
   plus liquidity filters: average volume >= 最低均量_張, close >= 最低股價.
 The look-back window must be complete (no suspended day inside), so a gap never fakes a high.
 
@@ -12,7 +14,7 @@ Follow-up: D1..D5 = the stock's next trading days. ret% is against close(T);
 """
 HOLD, BROKEN = '站穩', '跌破'
 
-COLUMNS = ['日期', '代號', '名稱', '市場', '收盤', '突破價', '突破幅度%', '成交量(張)', '量比', '投信(張)']
+COLUMNS = ['日期', '代號', '名稱', '市場', '收盤', '突破價', '突破幅度%', '成交量(張)', '量比', '外資(張)', '投信(張)']
 
 
 def track_columns(n):
@@ -49,15 +51,23 @@ def detect(bars, market_days, day, cfg):
             '成交量(張)': lots, '量比': round(ratio, 2)}
 
 
-def trust_passes(code, trust, trust_ok, cfg):
-    """(passes, value). value None = trust data missing for this stock's market."""
-    if not trust_ok:
-        return cfg['投信缺資料時略過條件'], None
-    lots = trust.get(code, 0)
-    return lots >= cfg['投信買超_張'], lots
+def chips_pass(code, chips, chips_ok, cfg):
+    """(passes, foreign_lots, trust_lots). Lots are None when this market's data is missing."""
+    if not chips_ok:
+        return cfg['法人缺資料時略過條件'], None, None
+    foreign, trust = chips.get(code, (0, 0))
+    checks = []
+    if cfg['啟用_外資條件']:
+        checks.append(foreign >= cfg['外資買超_張'])
+    if cfg['啟用_投信條件']:
+        checks.append(trust >= cfg['投信買超_張'])
+    if not checks:
+        return True, foreign, trust
+    passed = any(checks) if cfg['法人條件'] == '或' else all(checks)
+    return passed, foreign, trust
 
 
-def scan_day(day, stocks, hist, trust, trust_ok_by_market, cfg):
+def scan_day(day, stocks, hist, chips, chips_ok_by_market, cfg):
     """All breakouts of `day` as row dicts, strongest volume ratio first."""
     rows = []
     market_days = {'TWSE': hist.trade_days('TWSE'), 'TPEX': hist.trade_days('TPEX')}
@@ -66,10 +76,11 @@ def scan_day(day, stocks, hist, trust, trust_ok_by_market, cfg):
         hit = detect(bars, market_days[market], day, cfg)
         if hit is None:
             continue
-        ok, lots = trust_passes(code, trust, trust_ok_by_market[market], cfg)
+        ok, foreign, trust = chips_pass(code, chips, chips_ok_by_market[market], cfg)
         if not ok:
             continue
-        rows.append({'日期': day.isoformat(), '代號': code, '名稱': name, '市場': market, **hit, '投信(張)': lots})
+        rows.append({'日期': day.isoformat(), '代號': code, '名稱': name, '市場': market, **hit,
+                     '外資(張)': foreign, '投信(張)': trust})
     rows.sort(key=lambda r: r['量比'], reverse=True)
     return rows
 

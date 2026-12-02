@@ -54,6 +54,18 @@ def track_cells(r, n):
     return out + [f'<td>{escape(r.get("狀態") or "")}</td>']
 
 
+def chip_rule(cfg):
+    parts = []
+    if cfg['啟用_外資條件']:
+        parts.append(f'外資買超 ≥ {cfg["外資買超_張"]} 張')
+    if cfg['啟用_投信條件']:
+        parts.append(f'投信買超 ≥ {cfg["投信買超_張"]} 張')
+    if not parts:
+        return '不看法人'
+    joiner = ' 或 ' if cfg['法人條件'] == '或' else ' 且 '
+    return '（' + joiner.join(parts) + '）' if len(parts) > 1 else parts[0]
+
+
 def render(rows, status, cfg, now):
     n = cfg['追蹤天數']
     st = status or {}
@@ -65,11 +77,12 @@ def render(rows, status, cfg, now):
     fail = str(st.get('結果', '')).startswith('FAIL')
     dk = [f'D{k}' for k in range(1, n + 1)]
 
-    today_html = table(today, ['日期', '代號', '名稱', '收盤', '突破價', '突破%', '量(張)', '量比', '投信(張)'],
+    today_html = table(today, ['日期', '代號', '名稱', '收盤', '突破價', '突破%', '量(張)', '量比', '外資(張)', '投信(張)'],
                        lambda r: base_cells(r) + [f'<td class="num">{signed(r["突破幅度%"])}</td>',
                                                   f'<td class="num">{num(r["成交量(張)"])}</td>',
                                                   f'<td class="num">{num(r["量比"], 2)}</td>',
-                                                  f'<td class="num">{signed(r["投信(張)"], 0)}</td>'])
+                                                  f'<td class="num">{signed(r.get("外資(張)"), 0)}</td>',
+                                                  f'<td class="num">{signed(r.get("投信(張)"), 0)}</td>'])
     track_heads = ['日期', '代號', '名稱', '突破日收', '突破價'] + dk + ['狀態']
     active_html = table(active, track_heads, lambda r: base_cells(r) + track_cells(r, n))
     done_html = table(done, track_heads, lambda r: base_cells(r) + track_cells(r, n))
@@ -94,6 +107,7 @@ def render(rows, status, cfg, now):
  .status {{ background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:12px; margin-top:8px; }}
  .status.fail {{ border-color:#e57373; background:#fdecea; }}
  .status div {{ display:flex; justify-content:space-between; gap:8px; }}
+ .status div > span:first-child {{ white-space:nowrap; }}
  table {{ border-collapse:collapse; background:#fff; font-size:12px; width:100%; }}
  th, td {{ padding:5px 7px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }}
  th {{ background:#f3f3f3; color:var(--muted); font-weight:600; position:sticky; top:0; }}
@@ -109,10 +123,10 @@ def render(rows, status, cfg, now):
  <div><span>結果</span><b>{escape(str(st.get("結果", "–")))}</b></div>
  <div><span>上次成功</span><span>{escape(str(st.get("上次成功", "–")))}</span></div>
  <div><span>行情資料日／歷史交易日</span><span>{escape(str(st.get("行情資料日", "–")))}／{escape(str(st.get("歷史交易日數", "–")))}</span></div>
- <div><span>投信資料</span><span>{escape(str(st.get("投信資料", "–")))}</span></div>
+ <div><span>法人資料</span><span>{escape(str(st.get("法人資料", "–")))}</span></div>
 </div>
 <p class="note">條件：收盤 &gt; 前 {cfg["新高天數"]} 日最高價、量 ≥ 前 {cfg["均量天數"]} 日均量 × {cfg["量能倍數"]:g}、
-投信買超 ≥ {cfg["投信買超_張"]} 張、均量 ≥ {cfg["最低均量_張"]} 張、股價 ≥ {cfg["最低股價"]:g}。範圍：上市櫃電子類股（{len(cfg["產業代碼"])} 個產業）。</p>
+{chip_rule(cfg)}、均量 ≥ {cfg["最低均量_張"]} 張、股價 ≥ {cfg["最低股價"]:g}。範圍：上市櫃電子類股（{len(cfg["產業代碼"])} 個產業）。</p>
 
 <h2 id="today">最新突破 {escape(latest)}（{len(today)} 檔）</h2>
 {today_html}

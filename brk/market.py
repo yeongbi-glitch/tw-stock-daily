@@ -1,4 +1,4 @@
-"""Downloads for the breakout scan: electronics list, daily OHLCV of one date, trust net buy.
+"""Downloads for the breakout scan: electronics list, daily OHLCV of one date, foreign / trust net buy.
 
 Price sources, per market, in order:
   1. per-date page  (TWSE MI_INDEX / TPEx dailyQuotes)  -> any past date, used for back-fill
@@ -155,11 +155,13 @@ def prices_of_day(day, stocks):
     return tw, otc
 
 
-# ------------------------------------------------------------------ trust net buy
-def trust_of_day(day):
-    """({code: trust net buy in lots}, twse_ok, tpex_ok). Reuses the 周轉率 parsers."""
+# ------------------------------------------------------------------ institutional net buy
+def chips_of_day(day):
+    """({code: (foreign lots, trust lots)}, twse_ok, tpex_ok). Reuses the 周轉率 parsers;
+    foreign = 外資及陸資(不含外資自營商) net buy, the same column as the 周轉率 page."""
     chips = {}
     tw_ok = turnover.read_twse(day, chips)
     otc_ok = turnover.read_tpex(day, chips) if tw_ok else False
-    lots = {code: round(v[1] / 1000) for code, v in chips.items() if not code.startswith('#')}
+    lots = {code: (round(v[0] / 1000), round(v[1] / 1000))
+            for code, v in chips.items() if not code.startswith('#')}
     return lots, tw_ok, otc_ok

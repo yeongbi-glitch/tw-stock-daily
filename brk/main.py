@@ -26,7 +26,7 @@ TW = timezone(timedelta(hours=8))
 READY_AFTER = time(14, 30)          # same cut-off as op/main.py
 MAX_GAP_WEEKDAYS = 15               # normal update looks back at most this many weekdays
 REFILL_TPEX_DAYS = 10               # retry TPEx for recent days where only TWSE was stored
-BACKFILL_HOLIDAY_MARGIN = 5
+BACKFILL_HOLIDAY_RATIO = 0.1            # ~10 % extra weekdays cover market holidays
 
 
 def load_config():
@@ -49,7 +49,7 @@ def save_json(name, data):
 
 
 # ------------------------------------------------------------------ signals file
-INT_COLS = {'成交量(張)', '投信(張)', '追蹤天數'}
+INT_COLS = {'成交量(張)', '外資(張)', '投信(張)', '追蹤天數'}
 TEXT_COLS = {'日期', '代號', '名稱', '市場', '狀態'} | {f'D{k}' for k in range(1, 21)}
 
 
@@ -91,8 +91,8 @@ def days_to_fetch(hist, end, backfill, cfg):
     stored = hist.trade_days()
     wanted = []
     if backfill or len(stored) < cfg['新高天數'] + 1:
-        # walk back over weekdays; a few extra cover market holidays
-        day, weekdays = end, cfg['回補交易日'] + BACKFILL_HOLIDAY_MARGIN
+        # walk back over weekdays; some extra cover market holidays
+        day, weekdays = end, int(cfg['回補交易日'] * (1 + BACKFILL_HOLIDAY_RATIO)) + 3
         while weekdays > 0:
             if day.weekday() < 5:
                 weekdays -= 1
@@ -154,21 +154,21 @@ def update(backfill=False, rescan_all=False):
         notes.append(f'歷史只有 {len(trade_days)} 個交易日，不足判斷新高（請執行 backfill）')
 
     # rescan the last few days: late TPEx / trust data are picked up on the next run.
-    # rescan_all: every day that has a full look-back window (about 5 s per day for the trust data)
+    # rescan_all: every day that has a full look-back window (about 5 s per day for the institutional data)
     if rescan_all:
         rescan = trade_days[max(cfg['新高天數'], cfg['均量天數']):]
     else:
         rescan = trade_days[-cfg['重掃交易日']:]
     found = []
-    trust_note = []
+    chip_note = []
     for day in rescan:
-        trust, tw_ok, otc_ok = market.trust_of_day(day)
-        day_rows = signals.scan_day(day, stocks, hist, trust, {'TWSE': tw_ok, 'TPEX': otc_ok}, cfg)
+        chips, tw_ok, otc_ok = market.chips_of_day(day)
+        day_rows = signals.scan_day(day, stocks, hist, chips, {'TWSE': tw_ok, 'TPEX': otc_ok}, cfg)
         found += day_rows
         if rescan_all:
             print(f'{day}: scanned, {len(day_rows)} breakout(s)')
         if not (tw_ok and otc_ok):
-            trust_note.append(f'{day:%m/%d} ' + ('上櫃缺' if tw_ok else '上市櫃缺'))
+            chip_note.append(f'{day:%m/%d} ' + ('上櫃缺' if tw_ok else '上市櫃缺'))
 
     keep = {d.isoformat() for d in rescan}
     rows = [r for r in load_signals() if r['日期'] not in keep] + found
@@ -183,11 +183,12 @@ def update(backfill=False, rescan_all=False):
 
     last = trade_days[-1].isoformat() if trade_days else '–'
     status.update({'行情資料日': last, '歷史交易日數': len(trade_days), '電子股檔數': len(stocks),
-                   '投信資料': '完整' if not trust_note else '缺：' + '、'.join(trust_note)})
+                   '法人資料': '完整' if not chip_note else '缺：' + '、'.join(chip_note[:5])
+                   + (f' 等 {len(chip_note)} 天' if len(chip_note) > 5 else '')})
     text = f'新增 {added} 個交易日，{last} 突破 {sum(1 for r in found if r["日期"] == last)} 檔'
     if rescan_all:
         text += f'（重掃 {len(rescan)} 個交易日，共 {len(found)} 筆訊號）'
-    if notes or trust_note:
+    if notes or chip_note:
         status['結果'] = 'PARTIAL: ' + text + ('；' + '；'.join(notes) if notes else '')
     else:
         status['結果'] = 'OK: ' + text
