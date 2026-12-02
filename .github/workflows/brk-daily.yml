@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "update = 下載新資料並重掃；backfill = 回補歷史（第一次用）；build = 只重算網頁"
+        description: "update = 下載新資料並重掃；backfill = 回補歷史；rescan = 回補並重掃全部歷史（統計一次補齊）；build = 只重算網頁"
         type: choice
-        options: [update, backfill, build]
+        options: [update, backfill, rescan, build]
         default: update
 
 permissions:
