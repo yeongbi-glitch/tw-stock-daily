@@ -134,6 +134,7 @@ class Pipeline(unittest.TestCase):
             patches = [
                 mock.patch.object(history, 'PRICES', os.path.join(tmp, 'h.csv')),
                 mock.patch.object(history, 'DAYS', os.path.join(tmp, 'd.csv')),
+                mock.patch.object(history, 'CHIPS', os.path.join(tmp, 'c.csv')),
                 mock.patch.object(main, 'SIGNALS', os.path.join(tmp, 's.csv')),
                 mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
                 mock.patch.object(market, 'electronics', lambda cfg: STOCKS),
@@ -171,6 +172,7 @@ class Pipeline(unittest.TestCase):
             patches = [
                 mock.patch.object(history, 'PRICES', os.path.join(tmp, 'h.csv')),
                 mock.patch.object(history, 'DAYS', os.path.join(tmp, 'd.csv')),
+                mock.patch.object(history, 'CHIPS', os.path.join(tmp, 'c.csv')),
                 mock.patch.object(main, 'SIGNALS', os.path.join(tmp, 's.csv')),
                 mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
                 mock.patch.object(market, 'electronics', lambda cfg: STOCKS),
@@ -187,6 +189,48 @@ class Pipeline(unittest.TestCase):
                 self.assertEqual({r['代號']: r['狀態'] for r in rows}, {'2330': '有效突破', '3105': '假突破'})
                 self.assertIn('重掃', main.load_json('status.json', {})['結果'])
                 main.main(['x', 'rescan'])               # repeatable
+                self.assertEqual(len(main.load_signals()), 2)
+            finally:
+                for p in patches:
+                    p.stop()
+
+    def test_time_budget_resume(self):
+        """Out of time: nothing lost, the next run continues; cached chips are not downloaded again."""
+        calls = []
+
+        def chips(d):
+            calls.append(d)
+            return {'2330': (800, 300), '3105': (50, 20)}, True, True
+
+        with tempfile.TemporaryDirectory() as tmp:
+            patches = [
+                mock.patch.object(history, 'PRICES', os.path.join(tmp, 'h.csv')),
+                mock.patch.object(history, 'DAYS', os.path.join(tmp, 'd.csv')),
+                mock.patch.object(history, 'CHIPS', os.path.join(tmp, 'c.csv')),
+                mock.patch.object(main, 'SIGNALS', os.path.join(tmp, 's.csv')),
+                mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
+                mock.patch.object(market, 'electronics', lambda cfg: STOCKS),
+                mock.patch.object(market, 'prices_of_day', fake_prices),
+                mock.patch.object(market, 'chips_of_day', chips),
+                mock.patch.object(main, 'last_wanted_day', lambda now: DAYS[-1]),
+                mock.patch('builtins.print'),
+            ]
+            for p in patches:
+                p.start()
+            try:
+                with mock.patch.object(main.Budget, 'left', lambda self: False):
+                    main.main(['x', 'rescan'])                  # no time at all
+                self.assertIn('請再執行一次', main.load_json('status.json', {})['結果'])
+                self.assertEqual(main.load_signals(), [])
+
+                main.main(['x', 'rescan'])                      # continues and finishes
+                self.assertEqual({r['代號']: r['狀態'] for r in main.load_signals()},
+                                 {'2330': '有效突破', '3105': '假突破'})
+                self.assertTrue(main.load_json('status.json', {})['結果'].startswith('OK'))
+
+                n = len(calls)
+                main.main(['x', 'rescan'])                      # all chips cached now
+                self.assertEqual(len(calls), n)
                 self.assertEqual(len(main.load_signals()), 2)
             finally:
                 for p in patches:
