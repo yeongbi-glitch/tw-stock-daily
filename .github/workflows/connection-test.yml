@@ -49,6 +49,12 @@ jobs:
               ("證交所 法人買賣超 T86",
                "https://www.twse.com.tw/rwd/zh/fund/T86?selectType=ALLBUT0999&response=json&date=" + compact,
                None, '"stat":"OK"'),
+              ("證交所 每日收盤行情 (突破回補)",
+               "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?type=ALLBUT0999&response=json&date=" + compact,
+               None, "收盤價"),
+              ("櫃買 每日收盤行情 (突破回補)",
+               "https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?type=EW&id=&response=json&date="
+               + day.strftime("%Y") + "%2F" + day.strftime("%m") + "%2F" + day.strftime("%d"), None, "成交股數"),
               ("櫃買 OpenAPI 行情", "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes", None, "SecuritiesCompanyCode"),
               ("FinMind 股價",
                "https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=2330&start_date="
