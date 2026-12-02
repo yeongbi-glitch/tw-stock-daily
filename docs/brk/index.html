@@ -14,6 +14,7 @@
  .status { background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:12px; margin-top:8px; }
  .status.fail { border-color:#e57373; background:#fdecea; }
  .status div { display:flex; justify-content:space-between; gap:8px; }
+ .status div > span:first-child { white-space:nowrap; }
  table { border-collapse:collapse; background:#fff; font-size:12px; width:100%; }
  th, td { padding:5px 7px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
  th { background:#f3f3f3; color:var(--muted); font-weight:600; position:sticky; top:0; }
@@ -24,18 +25,18 @@
 </style></head><body><main>
 <nav><a href="../">← 台指期籌碼</a><a href="../rev/">月營收選股</a><a href="#today">最新突破</a><a href="#track">追蹤中</a><a href="#stats">統計</a></nav>
 <h1>電子股突破追蹤</h1>
-<div class="muted">頁面更新 2026-12-02 17:08（台灣時間）</div>
+<div class="muted">頁面更新 2026-12-02 18:50（台灣時間）</div>
 <div class="status">
- <div><span>結果</span><b>OK: 新增 22 個交易日，2026-12-02 突破 1 檔（重掃 35 個交易日，共 23 筆訊號）</b></div>
+ <div><span>結果</span><b>PARTIAL: 新增 120 個交易日，2026-12-02 突破 0 檔（重掃 0/155 個交易日，本次 0 筆訊號）；時間到，還有 16 天行情沒下載，請再執行一次（會接續）；時間到，還有 155 天沒重掃，請再執行一次（會接續）</b></div>
  <div><span>上次成功</span><span>2026-12-02 16:55:02</span></div>
- <div><span>行情資料日／歷史交易日</span><span>2026-12-02／55</span></div>
- <div><span>投信資料</span><span>完整</span></div>
+ <div><span>行情資料日／歷史交易日</span><span>2026-12-02／175</span></div>
+ <div><span>法人資料</span><span>完整</span></div>
 </div>
 <p class="note">條件：收盤 &gt; 前 20 日最高價、量 ≥ 前 20 日均量 × 2、
-投信買超 ≥ 1 張、均量 ≥ 500 張、股價 ≥ 10。範圍：上市櫃電子類股（8 個產業）。</p>
+（外資買超 ≥ 1 張 且 投信買超 ≥ 1 張）、均量 ≥ 500 張、股價 ≥ 10。範圍：上市櫃電子類股（8 個產業）。</p>
 
 <h2 id="today">最新突破 2026-12-02（1 檔）</h2>
-<div class="scroll"><table><tr><th>日期</th><th>代號</th><th>名稱</th><th class=num>收盤</th><th class=num>突破價</th><th class=num>突破%</th><th class=num>量(張)</th><th class=num>量比</th><th class=num>投信(張)</th></tr><tr><td>12-02</td><td><a href="https://www.wantgoo.com/stock/2313/technical-chart" target="_blank" rel="noopener">2313</a></td><td>華通</td><td class="num">226.00</td><td class="num">222.50</td><td class="num"><span class="up">+1.57</span></td><td class="num">112,637</td><td class="num">3.33</td><td class="num"><span class="up">+12101</span></td></tr></table></div>
+<div class="scroll"><table><tr><th>日期</th><th>代號</th><th>名稱</th><th class=num>收盤</th><th class=num>突破價</th><th class=num>突破%</th><th class=num>量(張)</th><th class=num>量比</th><th class=num>外資(張)</th><th class=num>投信(張)</th></tr><tr><td>12-02</td><td><a href="https://www.wantgoo.com/stock/2313/technical-chart" target="_blank" rel="noopener">2313</a></td><td>華通</td><td class="num">226.00</td><td class="num">222.50</td><td class="num"><span class="up">+1.57</span></td><td class="num">112,637</td><td class="num">3.33</td><td class="num">–</td><td class="num"><span class="up">+12101</span></td></tr></table></div>
 
 <h2 id="track">追蹤中（3 檔）</h2>
 <div class="note">D1～D5：突破後第幾個交易日收盤相對突破日收盤的漲跌%；站穩＝收盤仍高於突破價（前高）。</div>
