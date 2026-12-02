@@ -1,0 +1,123 @@
+"""Breakout rules and D1..D5 follow-up (pure functions, no downloads).
+
+A stock breaks out on day T when all hold:
+  1. close(T) > highest high of the previous 新高天數 trading days (T itself excluded)
+  2. volume(T) >= average volume of the previous 均量天數 days x 量能倍數
+  3. trust net buy(T) >= 投信買超_張   (skipped when the trust data is missing and 投信缺資料時略過條件)
+  plus liquidity filters: average volume >= 最低均量_張, close >= 最低股價.
+The look-back window must be complete (no suspended day inside), so a gap never fakes a high.
+
+Follow-up: D1..D5 = the stock's next trading days. ret% is against close(T);
+「站穩」 means the close is still above the breakout level (the old high).
+"""
+HOLD, BROKEN = '站穩', '跌破'
+
+COLUMNS = ['日期', '代號', '名稱', '市場', '收盤', '突破價', '突破幅度%', '成交量(張)', '量比', '投信(張)']
+
+
+def track_columns(n):
+    cols = ['追蹤天數']
+    for k in range(1, n + 1):
+        cols += [f'D{k}%', f'D{k}']
+    return cols + ['最大%', '最小%', '狀態']
+
+
+def detect(bars, market_days, day, cfg):
+    """bars = {date: (o, h, l, c, lots)} of one stock. Returns the metrics dict or None."""
+    n_high, n_vol = cfg['新高天數'], cfg['均量天數']
+    if day not in market_days or day not in bars:
+        return None
+    p = market_days.index(day)
+    look = max(n_high, n_vol)
+    if p < look:
+        return None                                   # not enough history yet
+    if any(d not in bars for d in market_days[p - look:p]):
+        return None                                   # suspended inside the window
+
+    _, _, _, close, lots = bars[day]
+    level = max(bars[d][1] for d in market_days[p - n_high:p])
+    avg_lots = sum(bars[d][4] for d in market_days[p - n_vol:p]) / n_vol
+
+    if avg_lots <= 0 or avg_lots < cfg['最低均量_張'] or close < cfg['最低股價']:
+        return None
+    if close <= level:
+        return None
+    ratio = lots / avg_lots
+    if ratio < cfg['量能倍數']:
+        return None
+    return {'收盤': close, '突破價': level, '突破幅度%': round((close / level - 1) * 100, 2),
+            '成交量(張)': lots, '量比': round(ratio, 2)}
+
+
+def trust_passes(code, trust, trust_ok, cfg):
+    """(passes, value). value None = trust data missing for this stock's market."""
+    if not trust_ok:
+        return cfg['投信缺資料時略過條件'], None
+    lots = trust.get(code, 0)
+    return lots >= cfg['投信買超_張'], lots
+
+
+def scan_day(day, stocks, hist, trust, trust_ok_by_market, cfg):
+    """All breakouts of `day` as row dicts, strongest volume ratio first."""
+    rows = []
+    market_days = {'TWSE': hist.trade_days('TWSE'), 'TPEX': hist.trade_days('TPEX')}
+    for code, (name, market) in stocks.items():
+        bars = {d: hist.bars[d][code] for d in market_days[market] if code in hist.bars.get(d, {})}
+        hit = detect(bars, market_days[market], day, cfg)
+        if hit is None:
+            continue
+        ok, lots = trust_passes(code, trust, trust_ok_by_market[market], cfg)
+        if not ok:
+            continue
+        rows.append({'日期': day.isoformat(), '代號': code, '名稱': name, '市場': market, **hit, '投信(張)': lots})
+    rows.sort(key=lambda r: r['量比'], reverse=True)
+    return rows
+
+
+def follow_up(series, sig_day, close, level, n):
+    """series = ascending [(date, o, h, l, c, lots)]. Returns the tracking columns as a dict."""
+    out = {'追蹤天數': 0}
+    after = [s for s in series if s[0] > sig_day][:n]
+    rets = []
+    for k in range(1, n + 1):
+        if k <= len(after):
+            c = after[k - 1][4]
+            r = round((c / close - 1) * 100, 2)
+            rets.append(r)
+            out[f'D{k}%'], out[f'D{k}'] = r, (HOLD if c > level else BROKEN)
+            out['追蹤天數'] = k
+        else:
+            out[f'D{k}%'], out[f'D{k}'] = None, None
+    out['最大%'] = max(rets) if rets else None
+    out['最小%'] = min(rets) if rets else None
+    out['狀態'] = verdict(out, n)
+    return out
+
+
+def verdict(t, n):
+    k = t['追蹤天數']
+    if k == 0:
+        return '待追蹤'
+    if k < n:
+        return f'追蹤中 D{k}'
+    marks = [t[f'D{i}'] for i in range(1, n + 1)]
+    if all(m == HOLD for m in marks):
+        return '有效突破'
+    if marks[-1] == BROKEN:
+        return '假突破'
+    return '震盪後站回'
+
+
+def summary(rows, n):
+    """Per Dk over finished signals: count, mean ret%, % up, % still above the level."""
+    done = [r for r in rows if r.get('追蹤天數') == n]
+    out = []
+    for k in range(1, n + 1):
+        vals = [r[f'D{k}%'] for r in done if isinstance(r.get(f'D{k}%'), (int, float))]
+        if not vals:
+            continue
+        holds = sum(1 for r in done if r.get(f'D{k}') == HOLD)
+        out.append({'天數': f'D{k}', '樣本': len(vals), '平均%': round(sum(vals) / len(vals), 2),
+                    '上漲比例%': round(sum(1 for v in vals if v > 0) / len(vals) * 100, 1),
+                    '站穩比例%': round(holds / len(done) * 100, 1)})
+    return out

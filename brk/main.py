@@ -1,0 +1,214 @@
+"""Electronics breakout scan with D1..D5 follow-up.
+
+  python -m brk.main            # update: download missing days, rescan the last days, rebuild the page
+  python -m brk.main backfill   # also download older days until 回補交易日 days are stored (first run)
+  python -m brk.main build      # rebuild the page only (after editing brk/config.json display items)
+
+Every step is repeatable: running twice on the same day gives the same files.
+"""
+import csv
+import json
+import os
+import sys
+from datetime import datetime, time, timedelta, timezone
+
+from rev.net import log
+
+from . import market, report, signals
+from .history import History
+
+ROOT = os.path.join(os.path.dirname(__file__), '..')
+OUT = os.path.join(ROOT, 'docs', 'brk')
+CONFIG = os.path.join(os.path.dirname(__file__), 'config.json')
+SIGNALS = os.path.join(ROOT, 'data', 'brk_signals.csv')
+TW = timezone(timedelta(hours=8))
+READY_AFTER = time(14, 30)          # same cut-off as op/main.py
+MAX_GAP_WEEKDAYS = 15               # normal update looks back at most this many weekdays
+REFILL_TPEX_DAYS = 10               # retry TPEx for recent days where only TWSE was stored
+BACKFILL_HOLIDAY_MARGIN = 5
+
+
+def load_config():
+    with open(CONFIG, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def load_json(name, default):
+    try:
+        with open(os.path.join(OUT, name), encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save_json(name, data):
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, name), 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+
+
+# ------------------------------------------------------------------ signals file
+INT_COLS = {'成交量(張)', '投信(張)', '追蹤天數'}
+TEXT_COLS = {'日期', '代號', '名稱', '市場', '狀態'} | {f'D{k}' for k in range(1, 21)}
+
+
+def load_signals():
+    rows = []
+    if not os.path.exists(SIGNALS):
+        return rows
+    with open(SIGNALS, encoding='utf-8-sig', newline='') as f:
+        for r in csv.DictReader(f):
+            row = {}
+            for k, v in r.items():
+                if k in TEXT_COLS:
+                    row[k] = v or None
+                elif v in ('', None):
+                    row[k] = None
+                else:
+                    row[k] = int(float(v)) if k in INT_COLS else float(v)
+            rows.append(row)
+    return rows
+
+
+def save_signals(rows, n):
+    cols = signals.COLUMNS + signals.track_columns(n)
+    for path in (SIGNALS, os.path.join(OUT, 'signals.csv')):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8-sig', newline='') as f:
+            w = csv.writer(f)
+            w.writerow(cols)
+            for r in rows:
+                w.writerow(['' if r.get(c) is None else r[c] for c in cols])
+
+
+# ------------------------------------------------------------------ download
+def last_wanted_day(now):
+    return now.date() if now.time() >= READY_AFTER else now.date() - timedelta(days=1)
+
+
+def days_to_fetch(hist, end, backfill, cfg):
+    stored = hist.trade_days()
+    wanted = []
+    if backfill or len(stored) < cfg['新高天數'] + 1:
+        # walk back over weekdays; a few extra cover market holidays
+        day, weekdays = end, cfg['回補交易日'] + BACKFILL_HOLIDAY_MARGIN
+        while weekdays > 0:
+            if day.weekday() < 5:
+                weekdays -= 1
+                flags = hist.days.get(day)
+                if not (flags and flags[0] and flags[1]):
+                    wanted.append(day)
+            day -= timedelta(days=1)
+        return sorted(wanted)
+
+    day = stored[-1] + timedelta(days=1)
+    while day <= end and len(wanted) < MAX_GAP_WEEKDAYS:
+        if day.weekday() < 5:
+            wanted.append(day)
+        day += timedelta(days=1)
+    refill = [d for d in stored[-REFILL_TPEX_DAYS:] if not hist.days[d][1]]
+    return sorted(set(wanted) | set(refill))
+
+
+def download(hist, stocks, days):
+    added = 0
+    for day in days:
+        tw, otc = market.prices_of_day(day, stocks)
+        if not tw:
+            print(f'{day}: no TWSE data (holiday or not published yet)')
+            continue
+        hist.put(day, 'TWSE', tw)
+        if otc:
+            hist.put(day, 'TPEX', otc)
+        else:
+            log('WARN', f'突破：{day} 上櫃行情無法取得，下次執行再補')
+        added += 1
+        print(f'{day}: TWSE {len(tw)}  TPEX {len(otc)}')
+    return added
+
+
+# ------------------------------------------------------------------ main steps
+def update(backfill=False):
+    now = datetime.now(TW)
+    cfg = load_config()
+    n = cfg['追蹤天數']
+    status = load_json('status.json', {})
+    status['上次執行'] = now.strftime('%Y-%m-%d %H:%M:%S')
+
+    stocks = market.electronics(cfg)
+    if not stocks:
+        status['結果'] = 'FAIL: 無法取得電子股清單（頁面維持上次內容）'
+        log('ERROR', status['結果'])
+        save_json('status.json', status)
+        build()
+        return 0                     # like rev: keep the page, show FAIL in its status
+
+    hist = History.load()
+    added = download(hist, stocks, days_to_fetch(hist, last_wanted_day(now), backfill, cfg))
+    hist.save(cfg['歷史保留交易日'])
+
+    trade_days = hist.trade_days()
+    notes = []
+    if len(trade_days) < max(cfg['新高天數'], cfg['均量天數']) + 1:
+        notes.append(f'歷史只有 {len(trade_days)} 個交易日，不足判斷新高（請執行 backfill）')
+
+    # rescan the last few days: late TPEx / trust data are picked up on the next run
+    rescan = trade_days[-cfg['重掃交易日']:]
+    found = []
+    trust_note = []
+    for day in rescan:
+        trust, tw_ok, otc_ok = market.trust_of_day(day)
+        found += signals.scan_day(day, stocks, hist, trust, {'TWSE': tw_ok, 'TPEX': otc_ok}, cfg)
+        if not (tw_ok and otc_ok):
+            trust_note.append(f'{day:%m/%d} ' + ('上櫃缺' if tw_ok else '上市櫃缺'))
+
+    keep = {d.isoformat() for d in rescan}
+    rows = [r for r in load_signals() if r['日期'] not in keep] + found
+    for r in rows:
+        if (r.get('追蹤天數') or 0) < n:
+            series = hist.series(r['代號'])
+            if series:
+                day = datetime.strptime(r['日期'], '%Y-%m-%d').date()
+                r.update(signals.follow_up(series, day, r['收盤'], r['突破價'], n))
+    rows.sort(key=lambda r: (r['日期'], r['量比'] or 0), reverse=True)
+    save_signals(rows, n)
+
+    last = trade_days[-1].isoformat() if trade_days else '–'
+    status.update({'行情資料日': last, '歷史交易日數': len(trade_days), '電子股檔數': len(stocks),
+                   '投信資料': '完整' if not trust_note else '缺：' + '、'.join(trust_note)})
+    text = f'新增 {added} 個交易日，{last} 突破 {sum(1 for r in found if r["日期"] == last)} 檔'
+    if notes or trust_note:
+        status['結果'] = 'PARTIAL: ' + text + ('；' + '；'.join(notes) if notes else '')
+    else:
+        status['結果'] = 'OK: ' + text
+        status['上次成功'] = status['上次執行']
+    log('INFO', status['結果'])
+    save_json('status.json', status)
+    build()
+    return 0
+
+
+def build():
+    cfg = load_config()
+    html = report.render(load_signals(), load_json('status.json', {}), cfg, datetime.now(TW))
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, 'index.html'), 'w', encoding='utf-8') as f:
+        f.write(html)
+    print('built docs/brk/index.html')
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else 'update'
+    if cmd == 'update':
+        return update()
+    if cmd == 'backfill':
+        return update(backfill=True)
+    if cmd == 'build':
+        build()
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))
