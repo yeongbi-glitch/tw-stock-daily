@@ -1,11 +1,12 @@
 # Daily TAIFEX download for the OP signal page.
-# Times are UTC: 07:17 = 15:17 Taiwan, 08:47 = 16:47 Taiwan (second try if data was late).
+# Times are UTC (Taiwan = UTC+8): 15:07, retries 15:37 and 16:07 Taiwan.
+# A retry skips itself when today's data is already in (tools/check_today.py).
 name: op-daily
 
 on:
   schedule:
-    - cron: "17 7 * * 1-5"
-    - cron: "47 8 * * 1-5"
+    - cron: "7,37 7 * * 1-5"
+    - cron: "7 8 * * 1-5"
   workflow_dispatch:
     inputs:
       mode:
@@ -24,7 +25,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: data-commit          # shared with rev-daily: one job writes to the repo at a time
+  group: op-daily          # own group: the three pages update at the same time
   cancel-in-progress: false
 
 jobs:
@@ -34,14 +35,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Already updated today?
+        id: check
+        if: github.event_name == 'schedule'
+        run: python3 tools/check_today.py op
+
       - uses: actions/setup-python@v5
+        if: steps.check.outputs.run != 'false'
         with:
           python-version: "3.12"
 
       - name: Install packages
+        if: steps.check.outputs.run != 'false'
         run: pip install -r requirements.txt
 
       - name: Run
+        if: steps.check.outputs.run != 'false'
         run: |
           MODE="${{ github.event.inputs.mode || 'update' }}"
           if [ "$MODE" = "verify" ]; then
@@ -51,6 +60,7 @@ jobs:
           fi
 
       - name: Commit results
+        if: steps.check.outputs.run != 'false'
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

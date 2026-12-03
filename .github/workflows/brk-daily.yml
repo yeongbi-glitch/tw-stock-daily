@@ -1,11 +1,12 @@
 # Electronics breakout scan + D1..D5 follow-up (page: docs/brk/).
-# Times are UTC: 09:07 = 17:07 Taiwan, 10:37 = 18:37 Taiwan (second try if TPEx / trust data were late).
+# Times are UTC (Taiwan = UTC+8): 15:21, retries 15:51 and 16:21 Taiwan.
+# A retry skips itself when today's data is already in (tools/check_today.py).
 name: brk-daily
 
 on:
   schedule:
-    - cron: "7 9 * * 1-5"
-    - cron: "37 10 * * 1-5"
+    - cron: "21,51 7 * * 1-5"
+    - cron: "21 8 * * 1-5"
   workflow_dispatch:
     inputs:
       mode:
@@ -18,7 +19,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: data-commit          # shared with op-daily / rev-daily: one job writes to the repo at a time
+  group: brk-daily          # own group: the three pages update at the same time
   cancel-in-progress: false
 
 jobs:
@@ -28,17 +29,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Already updated today?
+        id: check
+        if: github.event_name == 'schedule'
+        run: python3 tools/check_today.py brk
+
       - uses: actions/setup-python@v5
+        if: steps.check.outputs.run != 'false'
         with:
           python-version: "3.12"
 
       - name: Install packages
+        if: steps.check.outputs.run != 'false'
         run: pip install -r requirements.txt
 
       - name: Run
+        if: steps.check.outputs.run != 'false'
         run: python -m brk.main "${{ github.event.inputs.mode || 'update' }}"
 
       - name: Commit results
+        if: steps.check.outputs.run != 'false'
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

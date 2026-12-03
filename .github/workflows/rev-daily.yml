@@ -1,10 +1,13 @@
 # Monthly-revenue screen (選股表 + ETF配息 + 周轉率).
-# 08:37 UTC = 16:37 Taiwan, Mon-Fri. FinMind token: repo Settings > Secrets > Actions > FINMIND_TOKEN.
+# Times are UTC (Taiwan = UTC+8): 15:31, retries 16:01 and 16:31 Taiwan, Mon-Fri.
+# A retry skips itself when today's data is already in (tools/check_today.py).
+# FinMind token: repo Settings > Secrets > Actions > FINMIND_TOKEN.
 name: rev-daily
 
 on:
   schedule:
-    - cron: "37 8 * * 1-5"
+    - cron: "31 7 * * 1-5"
+    - cron: "1,31 8 * * 1-5"
   workflow_dispatch:
     inputs:
       mode:
@@ -17,7 +20,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: data-commit
+  group: rev-daily          # own group: the three pages update at the same time
   cancel-in-progress: false
 
 jobs:
@@ -27,19 +30,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Already updated today?
+        id: check
+        if: github.event_name == 'schedule'
+        run: python3 tools/check_today.py rev
+
       - uses: actions/setup-python@v5
+        if: steps.check.outputs.run != 'false'
         with:
           python-version: "3.12"
 
       - name: Install packages
+        if: steps.check.outputs.run != 'false'
         run: pip install -r requirements.txt
 
       - name: Run
+        if: steps.check.outputs.run != 'false'
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
         run: python -m rev.main "${{ github.event.inputs.mode || 'update' }}"
 
       - name: Commit results
+        if: steps.check.outputs.run != 'false'
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
