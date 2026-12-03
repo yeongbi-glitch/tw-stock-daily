@@ -1,6 +1,8 @@
 # Monthly-revenue screen (選股表 + ETF配息 + 周轉率).
 # Times are UTC (Taiwan = UTC+8): 15:31, retries 16:01 and 16:31 Taiwan, Mon-Fri.
 # A retry skips itself when today's data is already in (tools/check_today.py).
+# GitHub cron has not fired for this repo, so cron-job.org calls workflow_dispatch
+# with inputs.auto=true at the same times; the GitHub schedule stays as a backup.
 # FinMind token: repo Settings > Secrets > Actions > FINMIND_TOKEN.
 name: rev-daily
 
@@ -10,6 +12,10 @@ on:
     - cron: "1,31 8 * * 1-5"
   workflow_dispatch:
     inputs:
+      auto:
+        description: "外部排程用（cron-job.org）：今天已更新就跳過。手動執行請保持 false"
+        type: boolean
+        default: false
       mode:
         description: "update = 全部更新；turnover = 只更新周轉率；build = 只重算網頁（改 rev/config.json 後）"
         type: choice
@@ -32,7 +38,7 @@ jobs:
 
       - name: Already updated today?
         id: check
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || github.event.inputs.auto == 'true'
         run: python3 tools/check_today.py rev
 
       - uses: actions/setup-python@v5

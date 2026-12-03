@@ -55,3 +55,13 @@
 - 平日休市（颱風、補假）15:00 後證交所查無當日資料 → 視為已完成，不浪費下載額度
 - 手動 Run workflow 不檢查，一律執行
 - GitHub 排程本身可能延遲或漏跑，Actions 頁面看得到標示 Scheduled 的執行紀錄
+
+### 外部觸發（cron-job.org）
+
+GitHub 排程對這個 repo 一直沒有觸發，所以改由 cron-job.org 在上表時間呼叫 Run workflow：
+
+- POST `https://api.github.com/repos/yeongbi-glitch/tw-stock-daily/actions/workflows/<op-daily|brk-daily|rev-daily>.yml/dispatches`
+- Header：`Accept: application/vnd.github+json`、`Authorization: Bearer <token>`、`X-GitHub-Api-Version: 2022-11-28`
+- Body：`{"ref":"main","inputs":{"auto":"true"}}`（auto = 今天已更新就跳過；成功回應 HTTP 204）
+- Token：fine-grained，只限本 repo，權限只開 Actions: Read and write；到期前要換新
+- GitHub 自己的排程保留當備援，兩邊都觸發也只會跑一次（第二次會跳過）
