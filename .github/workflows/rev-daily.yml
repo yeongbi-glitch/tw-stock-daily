@@ -58,7 +58,8 @@ jobs:
         if: steps.check.outputs.run != 'false'
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
-        run: python -m rev.main "${{ github.event.inputs.mode || 'update' }}"
+        # check step may ask for mode turnover (only 周轉率 behind: no FinMind requests)
+        run: python -m rev.main "${{ steps.check.outputs.mode || github.event.inputs.mode || 'update' }}"
 
       - name: Commit results
         if: steps.check.outputs.run != 'false'
