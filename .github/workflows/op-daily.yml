@@ -40,6 +40,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          # latest main, not the commit at trigger time: a run that waited in the
+          # queue must see the previous run's commit (else its push conflicts)
+          ref: main
 
       - name: Already updated today?
         id: check
