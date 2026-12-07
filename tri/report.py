@@ -116,6 +116,13 @@ PAGE = r'''<!DOCTYPE html>
  .up { color:var(--up); } .down { color:var(--down); }
  a { color:#1565c0; text-decoration:none; }
  #chart { height:380px; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+ .pin { background:#fff; border:1px solid var(--line); border-radius:10px; padding:8px 10px 10px; margin:8px 0; }
+ .pin .head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px; }
+ .pin .head b { font-size:15px; flex:1 1 auto; }
+ .pin .tfs button { font-size:12px; padding:3px 10px; border:1px solid var(--line); background:#fff; border-radius:12px; }
+ .pin .tfs button[aria-pressed="true"] { background:#1d1d1f; color:#fff; border-color:#1d1d1f; }
+ .pin .pchart { height:280px; }
+ .pin .psum { font-size:12px; color:#333; margin-top:6px; }
  .legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--muted); margin:6px 2px; }
  .legend i { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:4px; }
  .legend i.dash { height:0; border-top:2px dashed; }
@@ -137,6 +144,7 @@ PAGE = r'''<!DOCTYPE html>
 <div class="muted" id="updated">讀取中…</div>
 
 <section id="list-view">
+ <div id="pins"></div>
  <div class="status" id="status"></div>
  <p class="note">阻力線（連高點）和支撐線（連低點）往右收斂。日線＋週線，範圍是上市櫃電子股（前 20 日均量 ≥ __MIN_LOTS__ 張、股價 ≥ __MIN_PRICE__）。
  方向以實際突破為準：統計上下降三角也有一半以上是向上突破。點一檔看 K 線圖。</p>
@@ -174,7 +182,7 @@ PAGE = r'''<!DOCTYPE html>
 </main>
 <script>
 "use strict";
-var DATA = null, chart = null;
+var DATA = null, charts = [], pinTf = {};
 var TF = { "1d": "日線", "1w": "週線" };
 var STATUS_CHIP = { forming: "fm", breakout_up: "bu", breakout_down: "bd" };
 var PARTS = [["觸碰次數", 20], ["貼線程度", 15], ["收斂程度", 20], ["型態填滿", 15], ["突破／接近突破", 20], ["類型明確", 10]];
@@ -188,6 +196,7 @@ function spct(v) { return v == null ? "–" : (v >= 0 ? "+" : "") + (v * 100).to
 function day(s) { return s ? s.slice(5).replace("-", "/") : "–"; }
 
 function summary(r) {
+  if (!r["狀態"]) return "目前沒有收斂三角。最新收盤 " + px(r["目前價"]) + "（" + r["最後K線"] + "）。";
   var touch = "阻力線 " + r["阻力觸碰"] + " 次、支撐線 " + r["支撐觸碰"] + " 次觸碰";
   var close = "最新收盤 " + px(r["目前價"]) + "。";
   if (r["狀態"] !== "forming") {
@@ -221,12 +230,13 @@ function listView() {
   }).join("") : '<p class="note">沒有符合條件的型態。</p>';
 }
 
-function drawChart(r) {
-  var el = $("chart");
-  if (chart) { chart.remove(); chart = null; }
+function clearCharts() { charts.forEach(function (c) { c.remove(); }); charts = []; }
+
+function drawChart(el, r) {
+  el.innerHTML = "";
   if (!window.LightweightCharts) { el.innerHTML = '<p class="note" style="padding:12px">圖表元件載入失敗，請重新整理。</p>'; return; }
   var LC = window.LightweightCharts;
-  chart = LC.createChart(el, {
+  var chart = LC.createChart(el, {
     autoSize: true,
     layout: { background: { color: "#ffffff" }, textColor: "#333", fontSize: 11 },
     grid: { vertLines: { color: "#f2f2f2" }, horzLines: { color: "#f2f2f2" } },
@@ -236,15 +246,20 @@ function drawChart(r) {
   });
   var candles = chart.addSeries(LC.CandlestickSeries, {
     upColor: "#c62828", downColor: "#2e7d32", borderVisible: false, wickUpColor: "#c62828", wickDownColor: "#2e7d32",
-    priceLineVisible: false, lastValueVisible: true
+    priceLineVisible: false, lastValueVisible: true,
+    priceFormat: r["目前價"] >= 1000 ? { type: "price", precision: 0, minMove: 1 } : { type: "price", precision: 2, minMove: 0.01 }
   });
   var data = r.bars.map(function (b) { return { time: b[0], open: b[1], high: b[2], low: b[3], close: b[4] }; });
   r["未來K線"].forEach(function (t) { data.push({ time: t }); });           // empty slots up to the apex
   candles.setData(data);
-  var vol = chart.addSeries(LC.HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "vol",
-    priceLineVisible: false, lastValueVisible: false });
-  chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-  vol.setData(r.bars.map(function (b) { return { time: b[0], value: b[5], color: b[4] >= b[1] ? "rgba(198,40,40,.35)" : "rgba(46,125,50,.35)" }; }));
+  if (r.bars.some(function (b) { return b[5] > 0; })) {              // 加權指數 has no volume
+    var vol = chart.addSeries(LC.HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "vol",
+      priceLineVisible: false, lastValueVisible: false });
+    chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    vol.setData(r.bars.map(function (b) { return { time: b[0], value: b[5], color: b[4] >= b[1] ? "rgba(198,40,40,.35)" : "rgba(46,125,50,.35)" }; }));
+  }
+  charts.push(chart);
+  if (!r["狀態"]) { chart.timeScale().fitContent(); return; }      // no triangle: K lines only
   function line(points, color) {
     var s = chart.addSeries(LC.LineSeries, { color: color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
       crosshairMarkerVisible: false, pointMarkersVisible: false });
@@ -275,12 +290,40 @@ function scoreBar(label, value, max) {
     Math.max(0, Math.min(100, v / max * 100)).toFixed(1) + '%"></span></span><span class="num">' + v.toFixed(1) + " / " + max + "</span></div>";
 }
 
+function allRecords() {
+  var out = (DATA.results || []).slice();
+  (DATA.pinned || []).forEach(function (p) { ["1d", "1w"].forEach(function (tf) { if (p[tf]) out.push(p[tf]); }); });
+  return out;
+}
+
+function tvSymbol(r) {
+  if (r["代號"] === "TAIEX") return "TWSE:TAIEX";
+  if (r["代號"] === "TX") return "TAIFEX:TXF1!";
+  return (r["市場"] === "TPEX" ? "TPEX:" : "TWSE:") + r["代號"];
+}
+
+function pinsView() {
+  var pins = DATA.pinned || [];
+  $("pins").innerHTML = pins.map(function (p, i) {
+    var tf = pinTf[p["代號"]] || "1d";
+    var r = p[tf] || p["1d"];
+    var chip = r["狀態"] ? ' <span class="chip">' + esc(r["類型名稱"]) + '</span> <span class="chip ' + STATUS_CHIP[r["狀態"]] + '">' +
+      esc(r["狀態名稱"]) + "</span>" : "";
+    return '<div class="pin"><div class="head"><b>' + esc(p["名稱"]) + chip + '</b><span class="tfs">' +
+      ["1d", "1w"].map(function (t) {
+        return '<button type="button" data-code="' + esc(p["代號"]) + '" data-tf="' + t + '" aria-pressed="' + (t === tf) + '">' + TF[t] + "</button>";
+      }).join(" ") + '</span></div><div class="pchart" id="pin-' + i + '"></div><div class="psum">' + esc(summary(r)) +
+      (r["狀態"] ? ' <a href="#p=' + esc(r.id) + '">看詳細 →</a>' : "") + "</div></div>";
+  }).join("");
+  pins.forEach(function (p, i) { drawChart($("pin-" + i), p[pinTf[p["代號"]] || "1d"] || p["1d"]); });
+}
+
 function detailView(id) {
-  var r = (DATA.results || []).filter(function (x) { return x.id === id; })[0];
+  var r = allRecords().filter(function (x) { return x.id === id; })[0];
   if (!r) { location.hash = ""; return; }
   var up = r["目標方向"] === "up";
   var est = r["目標為預估"] ? "（預估）" : "";
-  var tv = (r["市場"] === "TPEX" ? "TPEX:" : "TWSE:") + r["代號"];
+  var tv = tvSymbol(r);
   $("d-title").innerHTML = esc(r["代號"] + " " + r["名稱"]) + ' <span class="chip">' + TF[r["週期"]] + '</span> <span class="chip">' +
     esc(r["類型名稱"]) + '</span> <span class="chip ' + STATUS_CHIP[r["狀態"]] + '">' + esc(r["狀態名稱"]) + "</span> " +
     '<span style="font-size:13px">分數 ' + r["分數"].toFixed(1) + '</span> <a style="font-size:12px" target="_blank" rel="noopener" ' +
@@ -314,19 +357,27 @@ function detailView(id) {
     (r["類型"] === "descending" ? '<p class="note">下降三角傳統上偏空，但 Bulkowski 的統計裡有一半以上向上突破；方向請以實際突破為準。</p>' : "") +
     "<h3>分數拆解</h3><div class=\"bars\">" + PARTS.map(function (p) { return scoreBar(p[0], r["分數拆解"][p[0]], p[1]); }).join("") + "</div>" +
     "<h3>觸碰點</h3><div class=\"scroll\"><table><tr><th>線</th><th>K 線</th><th class=\"num\">價格</th></tr>" + touches + "</table></div>";
-  drawChart(r);
+  drawChart($("chart"), r);
 }
 
 function route() {
-  var m = /^#p=([0-9A-Za-z]+-1[dw])$/.exec(location.hash);
+  var m = /^#p=([0-9A-Za-z]+-1[dw])$/.exec(location.hash);   // stocks, TAIEX, TX
   $("list-view").hidden = !!m;
   $("detail-view").hidden = !m;
-  if (m) { detailView(m[1]); window.scrollTo(0, 0); } else { if (chart) { chart.remove(); chart = null; } listView(); }
+  clearCharts();
+  if (m) { detailView(m[1]); window.scrollTo(0, 0); } else { pinsView(); listView(); }
 }
 
 ["f-tf", "f-status", "f-type", "f-sort"].forEach(function (id) { $(id).addEventListener("change", listView); });
 $("f-q").addEventListener("input", listView);
 window.addEventListener("hashchange", route);
+$("pins").addEventListener("click", function (e) {
+  var b = e.target.closest("button[data-tf]");
+  if (!b) return;
+  pinTf[b.getAttribute("data-code")] = b.getAttribute("data-tf");
+  clearCharts();
+  pinsView();
+});
 
 fetch("data.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (d) {
   DATA = d;

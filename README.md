@@ -39,7 +39,7 @@
 | `brk/config.json` | 門檻參數 |
 | `docs/brk/index.html` | 手機網頁（自動產生） |
 
-離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr tests.test_baseline tests.test_notify tests.test_tri -v`
+離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr tests.test_baseline tests.test_notify tests.test_tri tests.test_idx -v`
 
 歷史統計不代表未來，也不是投資建議。
 
@@ -75,11 +75,15 @@
   - **量測**：類型、觸碰次數、收斂進度、起點寬度、型態長度、頂點、目前價與兩條線的距離
   - **分數拆解**（滿分 100）：觸碰次數 20、貼線程度 15、收斂程度 20、型態填滿 15、突破／接近突破 20、類型明確 10
 - 突破後追蹤：每天偵測到的新突破記在 `data/tri_signals.csv`，追蹤 D1～D5 與先到保守目標還是失效價
+- **最上面固定兩張圖：加權指數、台指期（全日盤）**，日線／週線可切換，不受篩選影響；有收斂三角就畫趨勢線，沒有就只畫 K 線
+  - 台指期全日盤＝前一晚夜盤＋當天日盤合成一根：開盤取夜盤開盤、高低取兩盤、收盤取日盤收盤，近月＝日盤成交量最大的月合約
+  - 資料由 `idx/` 下載（brk-daily 裡執行）：第一次回補約 14 個月（證交所、期交所各一個月一次），之後每天各 1 次
 - 參數參考 chasen8/head-shoulders-site 公開的設定；偵測程式是自己寫的，結果不會完全一樣（12/04 的電子股日線＋週線 12 個型態對到 10 個）
 
 | 檔案 | 內容 |
 |---|---|
 | `tri/detect.py` | 偵測（純 Python） |
+| `idx/` | 下載加權指數（證交所）與台指期全日盤（期交所），存 `data/index_history.csv` |
 | `tri/config.json` | 參數 |
 | `docs/tri/data.json` | 目前的型態與圖表資料（頁面和推播讀這個） |
 | `data/tri_signals.csv` | 突破紀錄與追蹤 |
