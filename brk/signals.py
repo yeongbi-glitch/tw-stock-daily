@@ -16,6 +16,7 @@ Follow-up: D1..D5 = the stock's next trading days. ret% is against close(T);
 壓力 = nearest old high / long moving average above the close (or close + 2 ATR at a new high).
 「先到」 = which came first within D1..Dn: the pressure (day high >= 壓力) or the stop (close < 突破價).
 """
+from common import baseline
 from common import levels as lv
 
 HOLD, BROKEN = '站穩', '跌破'
@@ -154,8 +155,12 @@ def verdict(t, n):
     return '震盪後站回'
 
 
-def summary(rows, n):
-    """Per Dk over finished signals: count, mean ret%, % up, % still above the level."""
+def summary(rows, n, base=None):
+    """Per Dk over finished signals: count, mean ret%, % up, % still above the level.
+
+    With base (common/baseline.load()), also the same-day baseline and the excess return:
+    基準%, 超額%, 贏基準% and a t value clustered by signal day (None when not available).
+    """
     done = [r for r in rows if r.get('追蹤天數') == n]
     out = []
     for k in range(1, n + 1):
@@ -163,9 +168,14 @@ def summary(rows, n):
         if not vals:
             continue
         holds = sum(1 for r in done if r.get(f'D{k}') == HOLD)
-        out.append({'天數': f'D{k}', '樣本': len(vals), '平均%': round(sum(vals) / len(vals), 2),
-                    '上漲比例%': round(sum(1 for v in vals if v > 0) / len(vals) * 100, 1),
-                    '站穩比例%': round(holds / len(done) * 100, 1)})
+        item = {'天數': f'D{k}', '樣本': len(vals), '平均%': round(sum(vals) / len(vals), 2),
+                '上漲比例%': round(sum(1 for v in vals if v > 0) / len(vals) * 100, 1),
+                '站穩比例%': round(holds / len(done) * 100, 1),
+                '基準%': None, '超額%': None, '贏基準%': None, 't值': None}
+        ex = baseline.excess(done, base, k) if base else None
+        if ex is not None:
+            item['基準%'], item['超額%'], item['贏基準%'], item['t值'], _ = ex
+        out.append(item)
     return out
 
 

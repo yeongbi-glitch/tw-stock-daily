@@ -17,6 +17,7 @@ import sys
 import time as clock
 from datetime import datetime, time, timedelta, timezone
 
+from common import baseline
 from rev.net import log
 
 from . import market, report, signals
@@ -241,6 +242,7 @@ def update(backfill=False, rescan_all=False):
     fill_levels(rows, hist, cfg, n)
     rows.sort(key=lambda r: (r['日期'], r['量比'] or 0), reverse=True)
     save_signals(rows, n)
+    baseline.save(baseline.compute(hist, n, cfg['最低均量_張'], cfg['最低股價'], cfg['均量天數']), n)
 
     last = trade_days[-1].isoformat() if trade_days else '–'
     status.update({'行情資料日': last, '歷史交易日數': len(trade_days), '電子股檔數': len(stocks),
@@ -262,7 +264,7 @@ def update(backfill=False, rescan_all=False):
 
 def build():
     cfg = load_config()
-    html = report.render(load_signals(), load_json('status.json', {}), cfg, datetime.now(TW))
+    html = report.render(load_signals(), load_json('status.json', {}), cfg, datetime.now(TW), baseline.load())
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(html)

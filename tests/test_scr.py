@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from unittest import mock
 
 from brk import history
+from common import baseline
 from scr import indicators as ind
 from scr import main, rules
 
@@ -156,6 +157,7 @@ class Pipeline(unittest.TestCase):
                 mock.patch.object(history, 'PRICES', os.path.join(tmp, 'h.csv')),
                 mock.patch.object(history, 'DAYS', os.path.join(tmp, 'd.csv')),
                 mock.patch.object(history, 'STOCKS', os.path.join(tmp, 'k.csv')),
+                mock.patch.object(baseline, 'PATH', os.path.join(tmp, 'b.csv')),
                 mock.patch.object(main, 'SIGNALS', os.path.join(tmp, 's.csv')),
                 mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
                 mock.patch('builtins.print'),

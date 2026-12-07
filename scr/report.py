@@ -2,7 +2,7 @@
 from html import escape
 
 from brk import signals as brk_signals
-from brk.report import first_mark, isnum, num, pressure_cell, ratio_cell, signed, table, track_cells
+from brk.report import BASELINE_NOTE, num, pressure_cell, ratio_cell, signed, stats_table, table, track_cells
 from common.levels import param
 from rev.report import link
 
@@ -64,18 +64,14 @@ def history_section(rows, n):
     return out
 
 
-def stats_section(rows, n):
+def stats_section(rows, n, base=None):
     out = ''
     for kind in (BREAKOUT, PULLBACK):
         sub = [r for r in rows if r.get('型態') == kind]
-        stats = brk_signals.summary(sub, n)
+        stats = brk_signals.summary(sub, n, base)
         first = brk_signals.first_summary(sub, n)
         out += f'<h3>{kind_tag(kind)}</h3>'
-        out += table(stats, ['天數', '樣本', '平均%', '上漲比例%', '守住停損%'],
-                     lambda s: [f'<td>{s["天數"]}</td>', f'<td class="num">{s["樣本"]}</td>',
-                                f'<td class="num">{signed(s["平均%"])}</td>',
-                                f'<td class="num">{s["上漲比例%"]}</td>', f'<td class="num">{s["站穩比例%"]}</td>'],
-                     text_cols=1)
+        out += stats_table(stats, '守住停損%')
         out += table(first, ['樣本', '先到壓力%', '先跌破停損%', '同日%', '都沒有%', '報酬風險比中位數'],
                      lambda s: [f'<td class="num">{s["樣本"]}</td>', f'<td class="num">{s["先到壓力%"]}</td>',
                                 f'<td class="num">{s["先跌破停損%"]}</td>', f'<td class="num">{s["同日%"]}</td>',
@@ -100,7 +96,7 @@ def rules_section(cfg):
 D1～D{cfg["追蹤天數"]}：之後第幾個交易日收盤相對訊號日收盤的漲跌%；「站穩」＝收盤仍高於停損。</p>'''
 
 
-def render(rows, status, cfg, now):
+def render(rows, status, cfg, now, base=None):
     n = cfg['追蹤天數']
     st = status or {}
     latest = str(st.get('行情資料日') or (rows[0]['日期'] if rows else ''))
@@ -180,7 +176,8 @@ def render(rows, status, cfg, now):
 
 <h2 id="stats">歷史統計（已追蹤滿 {n} 日）</h2>
 <div class="note">守住停損%＝第 k 天收盤仍高於停損的比例；先到＝D1～D{n} 先碰到壓力（當日最高價）還是停損（收盤價）。</div>
-{stats_section(rows, n)}
+<div class="note">{BASELINE_NOTE}</div>
+{stats_section(rows, n, base)}
 
 <h2>最近完成追蹤</h2>
 {done_html}
