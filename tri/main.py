@@ -174,9 +174,35 @@ def plain_record(code, name, tf, bars):
             '未來K線': [], '目前價': r2(bars[-1]['c']), '最後K線': (bars[-1].get('last_day') or bars[-1]['t']).isoformat()}
 
 
+def trend_record(code, name, tf, bars, t, cfg):
+    """A pinned chart without a triangle: recent resistance and support lines of any shape."""
+    last = t['last']
+    first = min(t['阻力起點'], t['支撐起點'])
+    lo = max(0, min(first - cfg['圖表前後根數'], last - PINNED_BARS + 1))
+    x_end = last + int(cfg['趨勢線_延伸根數'][tf])
+    ra, rb = t['阻力線']
+    sa, sb = t['支撐線']
+
+    def iso(x):
+        return future_time(bars, tf, x).isoformat()
+
+    return {'id': f'{code}-{tf}', '代號': code, '名稱': name, '市場': '', '週期': tf, '週期名稱': TF_LABEL[tf],
+            '狀態': 'trend', '狀態名稱': '近期趨勢線', '類型名稱': t['類型名稱'],
+            'bars': [[b['t'].isoformat(), r2(b['o']), r2(b['h']), r2(b['l']), r2(b['c']), int(b['v'])] for b in bars[lo:]],
+            '阻力線': [[iso(t['阻力起點']), r2(ra + rb * t['阻力起點'])], [iso(x_end), r2(ra + rb * x_end)]],
+            '支撐線': [[iso(t['支撐起點']), r2(sa + sb * t['支撐起點'])], [iso(x_end), r2(sa + sb * x_end)]],
+            '觸碰': [[bars[x]['t'].isoformat(), r2(price), side] for x, price, side in t['觸碰']],
+            '未來K線': [iso(x) for x in range(last + 1, x_end + 1)],
+            '目前價': r2(t['目前價']), '目前阻力': r2(t['目前阻力']), '目前支撐': r2(t['目前支撐']),
+            '距阻力': t['距阻力'], '距支撐': t['距支撐'], '阻力每根%': t['阻力每根%'], '支撐每根%': t['支撐每根%'],
+            '突破壓力': t['突破壓力'], '跌破支撐': t['跌破支撐'],
+            '最後K線': (bars[last].get('last_day') or bars[last]['t']).isoformat()}
+
+
 def pinned(cfg, path=None):
     """加權指數 and 台指期全日盤, daily and weekly, always shown at the top of the page.
-    No liquidity filter; a timeframe without a triangle still gets its K-line chart."""
+    No liquidity filter. A timeframe without a triangle gets its recent trend lines (any shape);
+    without enough bars even for those, just the K lines."""
     out = []
     for code, name in idx_main.CODES.items():
         series = idx_main.series(code, path)
@@ -187,7 +213,11 @@ def pinned(cfg, path=None):
         for tf in cfg['週期']:
             bars = daily if tf == '1d' else dt.weekly(daily)
             p = dt.detect(bars, cfg, tf)
-            item[tf] = to_record(code, name, '', tf, bars, p, cfg) if p else plain_record(code, name, tf, bars)
+            if p:
+                item[tf] = to_record(code, name, '', tf, bars, p, cfg)
+                continue
+            t = dt.trendlines(bars, cfg, tf)
+            item[tf] = trend_record(code, name, tf, bars, t, cfg) if t else plain_record(code, name, tf, bars)
         out.append(item)
     return out
 

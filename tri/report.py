@@ -184,7 +184,7 @@ PAGE = r'''<!DOCTYPE html>
 "use strict";
 var DATA = null, charts = [], pinTf = {};
 var TF = { "1d": "日線", "1w": "週線" };
-var STATUS_CHIP = { forming: "fm", breakout_up: "bu", breakout_down: "bd" };
+var STATUS_CHIP = { forming: "fm", breakout_up: "bu", breakout_down: "bd", trend: "" };
 var PARTS = [["觸碰次數", 20], ["貼線程度", 15], ["收斂程度", 20], ["型態填滿", 15], ["突破／接近突破", 20], ["類型明確", 10]];
 
 function $(id) { return document.getElementById(id); }
@@ -195,8 +195,16 @@ function pct(v, d) { return v == null ? "–" : (v * 100).toFixed(d == null ? 0 
 function spct(v) { return v == null ? "–" : (v >= 0 ? "+" : "") + (v * 100).toFixed(2) + "%"; }
 function day(s) { return s ? s.slice(5).replace("-", "/") : "–"; }
 
+function slopeText(p) { return p == null ? "" : "每根 " + (p >= 0 ? "+" : "") + p.toFixed(2) + "%"; }
+
 function summary(r) {
   if (!r["狀態"]) return "目前沒有收斂三角。最新收盤 " + px(r["目前價"]) + "（" + r["最後K線"] + "）。";
+  if (r["狀態"] === "trend") {
+    var where = r["突破壓力"] ? "收盤已站上壓力線。" : (r["跌破支撐"] ? "收盤已跌破支撐線。" : "");
+    return "目前沒有收斂三角，畫的是近期趨勢線（" + r["類型名稱"] + "）。壓力線 " + px(r["目前阻力"]) + "（" + spct(r["距阻力"]) +
+      "，" + slopeText(r["阻力每根%"]) + "）、支撐線 " + px(r["目前支撐"]) + "（" + spct(r["距支撐"]) + "，" +
+      slopeText(r["支撐每根%"]) + "）。最新收盤 " + px(r["目前價"]) + "（" + r["最後K線"] + "）。" + where;
+  }
   var touch = "阻力線 " + r["阻力觸碰"] + " 次、支撐線 " + r["支撐觸碰"] + " 次觸碰";
   var close = "最新收盤 " + px(r["目前價"]) + "。";
   if (r["狀態"] !== "forming") {
@@ -259,10 +267,11 @@ function drawChart(el, r) {
     vol.setData(r.bars.map(function (b) { return { time: b[0], value: b[5], color: b[4] >= b[1] ? "rgba(198,40,40,.35)" : "rgba(46,125,50,.35)" }; }));
   }
   charts.push(chart);
-  if (!r["狀態"]) { chart.timeScale().fitContent(); return; }      // no triangle: K lines only
+  if (!r["狀態"]) { chart.timeScale().fitContent(); return; }      // nothing found: K lines only
+  var trend = r["狀態"] === "trend";                                 // recent trend lines: dashed, no targets
   function line(points, color) {
-    var s = chart.addSeries(LC.LineSeries, { color: color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
-      crosshairMarkerVisible: false, pointMarkersVisible: false });
+    var s = chart.addSeries(LC.LineSeries, { color: color, lineWidth: 2, lineStyle: trend ? 2 : 0,
+      priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, pointMarkersVisible: false });
     s.setData(points.map(function (p) { return { time: p[0], value: p[1] }; }));
   }
   line(r["阻力線"], "#d84315");
@@ -278,6 +287,7 @@ function drawChart(el, r) {
   }
   marks.sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
   LC.createSeriesMarkers(candles, marks);
+  if (trend) { chart.timeScale().fitContent(); return; }
   candles.createPriceLine({ price: r["保守目標"], color: "#ef6c00", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "保守目標" });
   candles.createPriceLine({ price: r["目標價"], color: "#c62828", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "目標" });
   candles.createPriceLine({ price: r["失效價"], color: "#616161", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "失效" });
@@ -309,11 +319,12 @@ function pinsView() {
     var r = p[tf] || p["1d"];
     var chip = r["狀態"] ? ' <span class="chip">' + esc(r["類型名稱"]) + '</span> <span class="chip ' + STATUS_CHIP[r["狀態"]] + '">' +
       esc(r["狀態名稱"]) + "</span>" : "";
+    var more = r["狀態"] && r["狀態"] !== "trend" ? ' <a href="#p=' + esc(r.id) + '">看詳細 →</a>' : "";
     return '<div class="pin"><div class="head"><b>' + esc(p["名稱"]) + chip + '</b><span class="tfs">' +
       ["1d", "1w"].map(function (t) {
         return '<button type="button" data-code="' + esc(p["代號"]) + '" data-tf="' + t + '" aria-pressed="' + (t === tf) + '">' + TF[t] + "</button>";
       }).join(" ") + '</span></div><div class="pchart" id="pin-' + i + '"></div><div class="psum">' + esc(summary(r)) +
-      (r["狀態"] ? ' <a href="#p=' + esc(r.id) + '">看詳細 →</a>' : "") + "</div></div>";
+      more + "</div></div>";
   }).join("");
   pins.forEach(function (p, i) { drawChart($("pin-" + i), p[pinTf[p["代號"]] || "1d"] || p["1d"]); });
 }

@@ -168,3 +168,48 @@ class Pipeline(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TrendLines(unittest.TestCase):
+    def zigzag(self, start, step, amp, count, cycle=10):
+        """Prices drifting by `step` a bar with swings of ±amp every `cycle` bars."""
+        days = weekdays(date(2026, 1, 5), count)
+        bars = []
+        for i, d in enumerate(days):
+            phase = (i % cycle) / cycle
+            wave = amp * (1 - 4 * abs(phase - 0.5))           # triangle wave -amp..+amp
+            c = start + step * i + wave
+            bars.append({'t': d, 'o': c, 'h': c + 0.2, 'l': c - 0.2, 'c': c, 'v': 1000})
+        return bars
+
+    def test_falling_channel(self):
+        bars = self.zigzag(200, -0.5, 8, 100)
+        t = dt.trendlines(bars, CFG, '1d')
+        self.assertEqual(t['狀態'], 'trend')
+        self.assertEqual(t['類型名稱'], '下降通道')
+        self.assertLess(t['阻力每根%'], 0)
+        self.assertLess(t['目前支撐'], t['目前價'])
+        self.assertGreater(t['目前阻力'], t['目前支撐'])
+        sides = {s for _, _, s in t['觸碰']}
+        self.assertEqual(sides, {'resistance', 'support'})
+
+    def test_no_line_above_any_high(self):
+        bars = self.zigzag(100, 0.3, 5, 100)
+        t = dt.trendlines(bars, CFG, '1d')
+        ra, rb = t['阻力線']
+        tol = 0.6                                              # 0.5 % of price around 100-130
+        self.assertTrue(all(bars[i]['h'] <= ra + rb * i + tol for i in range(t['阻力起點'], len(bars))))
+        self.assertTrue(t['類型名稱'].startswith('上升'))
+
+    def test_pinned_uses_trend_lines_without_a_triangle(self):
+        bars = self.zigzag(20000, -20, 600, 120)
+        with tempfile.TemporaryDirectory() as tmp:
+            from idx import main as idx_main
+            path = os.path.join(tmp, 'ix.csv')
+            idx_main.save({'TAIEX': {b['t']: (b['o'], b['h'], b['l'], b['c'], 0) for b in bars}, 'TX': {}}, path)
+            pins = main.pinned(CFG, path)
+        rec = pins[0]['1d']
+        self.assertEqual((rec['狀態'], rec['狀態名稱']), ('trend', '近期趨勢線'))
+        self.assertEqual(len(rec['未來K線']), CFG['趨勢線_延伸根數']['1d'])
+        self.assertEqual(rec['阻力線'][1][0], rec['未來K線'][-1])
+        json.dumps(rec)
