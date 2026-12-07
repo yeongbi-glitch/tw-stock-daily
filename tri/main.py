@@ -5,7 +5,8 @@
 
 No downloads: prices from data/brk_history.csv, names from data/brk_stocks.csv (both written by brk/).
 Output:
-  docs/tri/data.json     every current pattern with its chart bars (read by the page and the push)
+  docs/tri/data.json     every current pattern with its chart bars (read by the page and the push),
+                         plus 加權指數 and 台指期全日盤 (data/index_history.csv, written by idx/) pinned on top
   docs/tri/index.html    the page (list + K-line chart with the trend lines)
   data/tri_signals.csv   every breakout seen so far, with D1..Dn follow-up (kept beyond the history window)
 """
@@ -17,6 +18,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from brk.history import History, load_stocks
+from idx import main as idx_main
 from rev.net import log
 
 from . import detect as dt
@@ -160,6 +162,36 @@ def to_record(code, name, market, tf, bars, p, cfg):
     }
 
 
+PINNED_BARS = 120                 # bars shown when a pinned chart has no triangle
+
+
+def plain_record(code, name, tf, bars):
+    """A pinned chart without a triangle: just the K lines."""
+    shown = bars[-PINNED_BARS:]
+    return {'id': f'{code}-{tf}', '代號': code, '名稱': name, '市場': '', '週期': tf, '週期名稱': TF_LABEL[tf],
+            '狀態': None, '狀態名稱': '目前沒有收斂三角',
+            'bars': [[b['t'].isoformat(), r2(b['o']), r2(b['h']), r2(b['l']), r2(b['c']), int(b['v'])] for b in shown],
+            '未來K線': [], '目前價': r2(bars[-1]['c']), '最後K線': (bars[-1].get('last_day') or bars[-1]['t']).isoformat()}
+
+
+def pinned(cfg, path=None):
+    """加權指數 and 台指期全日盤, daily and weekly, always shown at the top of the page.
+    No liquidity filter; a timeframe without a triangle still gets its K-line chart."""
+    out = []
+    for code, name in idx_main.CODES.items():
+        series = idx_main.series(code, path)
+        if len(series) < 40:
+            continue
+        daily = daily_bars(series)
+        item = {'代號': code, '名稱': name}
+        for tf in cfg['週期']:
+            bars = daily if tf == '1d' else dt.weekly(daily)
+            p = dt.detect(bars, cfg, tf)
+            item[tf] = to_record(code, name, '', tf, bars, p, cfg) if p else plain_record(code, name, tf, bars)
+        out.append(item)
+    return out
+
+
 # ------------------------------------------------------------------ follow-up of breakouts
 def follow_up(series, row, n):
     """D1..Dn % after the breakout day, and which came first: 保守目標 (by the day's high/low) or 失效價 (by close)."""
@@ -255,8 +287,9 @@ def update():
                    '結果': (f'OK: {last} 三角 {len(records)} 個（收斂中 {count[dt.FORMING]}、向上突破 '
                             f'{count[dt.BREAKOUT_UP]}、向下突破 {count[dt.BREAKOUT_DOWN]}）')})
     log('INFO', status['結果'])
+    pins = pinned(cfg)
     save_json('data.json', {'status': status, 'config': {k: cfg[k] for k in ('最低均量_張', '最低股價', '追蹤天數')},
-                            'results': records})
+                            'pinned': pins, 'results': records})
     build()
     return 0
 
