@@ -1,0 +1,10 @@
+{
+  "啟用": true,
+  "ntfy伺服器": "https://ntfy.sh",
+  "ntfy主題": "tw-stock-rt5116blrn",
+  "網頁": "https://yeongbi-glitch.github.io/tw-stock-daily/",
+  "優先度": 3,
+  "每段最多檔數": 10,
+  "推播技術篩選": true,
+  "最晚推播時間": "16:30"
+}
