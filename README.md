@@ -39,7 +39,7 @@
 | `brk/config.json` | 門檻參數 |
 | `docs/brk/index.html` | 手機網頁（自動產生） |
 
-離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr tests.test_baseline tests.test_notify -v`
+離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr tests.test_baseline tests.test_notify tests.test_tri -v`
 
 歷史統計不代表未來，也不是投資建議。
 
@@ -64,6 +64,26 @@
 | `data/scr_signals.csv` | 全部候選與 D1～D5 追蹤 |
 | `docs/scr/index.html` | 手機網頁（自動產生） |
 
+## 電子股收斂三角（tri/）
+
+- 手機看：https://yeongbi-glitch.github.io/tw-stock-daily/tri/
+- 日線＋週線（週線由日 K 合成），跟在 brk-daily 後面執行，**不另外下載**
+- 範圍：上市櫃電子股，前 20 日均量 ≥ 100 張、股價 ≥ 10（`tri/config.json`）
+- 偵測：轉折點連成阻力線（高點）和支撐線（低點），往右收斂；依兩條線的斜度分成上升、下降、對稱三角；收盤超出線外 1% 算突破
+- 頁面：清單（可篩週期、狀態、類型）→ 點進去是 K 線圖，畫出阻力線、支撐線、觸碰點、突破點、目標價、保守目標、失效價（圖表元件：TradingView Lightweight Charts）
+  - **目標與失效**：目標價＝突破價 ± 三角形高度；保守目標＝高度 × Bulkowski 達標率；失效價＝向上突破跌破型態內最後一個低點、向下突破站上最後一個高點（上升三角向下突破＝站回阻力線）
+  - **量測**：類型、觸碰次數、收斂進度、起點寬度、型態長度、頂點、目前價與兩條線的距離
+  - **分數拆解**（滿分 100）：觸碰次數 20、貼線程度 15、收斂程度 20、型態填滿 15、突破／接近突破 20、類型明確 10
+- 突破後追蹤：每天偵測到的新突破記在 `data/tri_signals.csv`，追蹤 D1～D5 與先到保守目標還是失效價
+- 參數參考 chasen8/head-shoulders-site 公開的設定；偵測程式是自己寫的，結果不會完全一樣（12/04 的電子股日線＋週線 12 個型態對到 10 個）
+
+| 檔案 | 內容 |
+|---|---|
+| `tri/detect.py` | 偵測（純 Python） |
+| `tri/config.json` | 參數 |
+| `docs/tri/data.json` | 目前的型態與圖表資料（頁面和推播讀這個） |
+| `data/tri_signals.csv` | 突破紀錄與追蹤 |
+
 ## 手機推播（ntfy，common/notify.py）
 
 每個交易日收盤後推到手機，內容依序：
@@ -72,6 +92,7 @@
    - 支撐＝收盤下方最近的價位：低區間、高區間、MA5/10/20、前 20 日最低價（不含今天）中低於收盤的最高者
 2. **電子股突破**：今天的突破（收盤、停損、壓力、報酬風險比），接著**突破追蹤中**（Dk 漲跌%、站穩／跌破）
 3. **技術篩選**：今天的突破型／回測型候選（收盤、停損、壓力、報酬風險比）
+   **三角收斂**：今天突破的型態（週期、類型、方向、保守目標、失效價）和收斂中的數量
 4. **月營收選股**：全部自選股（☑／☐、綜合評分、類型、停損、壓力），太長會自動拆成幾則
 
 - 手機設定：App Store 安裝 **ntfy** → 按「＋」→ Topic 填 `common/notify.json` 裡的 `ntfy主題` → Subscribe（伺服器用預設的 ntfy.sh）

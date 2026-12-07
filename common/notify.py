@@ -1,7 +1,7 @@
 """Daily push to the phone through ntfy (https://ntfy.sh).
 
 Message 1  台指期（強化方向、外資期貨淨部位、高低區間、K/D、MA5/10/20、支撐）
-           → 電子股突破（今天的訊號）→ 追蹤中 → 技術篩選（推播技術篩選 = true 時）
+           → 電子股突破（今天的訊號）→ 追蹤中 → 技術篩選 → 三角收斂（今天突破的）
 Message 2+ 月營收選股：全部自選股（太長時自動拆成幾則）
 
   python -m common.notify          # daily: send once all pages have today's data (or after 最晚推播時間)
@@ -37,6 +37,7 @@ SENT_LOG = os.path.join(ROOT, 'data', 'notify_sent.json')
 OP_SIGNALS = os.path.join(ROOT, 'docs', 'op_signals.csv')
 REV_STOCKS = os.path.join(ROOT, 'docs', 'rev', 'stocks.json')
 REV_STATUS = os.path.join(ROOT, 'docs', 'rev', 'status.json')
+TRI_DATA = os.path.join(ROOT, 'docs', 'tri', 'data.json')
 MAX_BYTES = 3800                 # ntfy limit is 4096 bytes per message
 TIMEOUT_S = 20
 SUPPORT_LOW_DAYS = 20
@@ -180,6 +181,24 @@ def scr_section(cfg, day):
     return lines
 
 
+def tri_section(cfg, day):
+    """Today's 收斂三角 breakouts (target, invalidation), then how many are still forming."""
+    results = read_json(TRI_DATA, {}).get('results', [])
+    today = [r for r in results if r.get('突破日') == day]
+    forming = sum(1 for r in results if r.get('狀態') == 'forming')
+    n_max = int(cfg['每段最多檔數'])
+    lines = [f'【三角收斂】今天突破 {len(today)}・收斂中 {forming}']
+    for r in today[:n_max]:
+        arrow = '↑' if r.get('目標方向') == 'up' else '↓'
+        lines.append(f'{r["週期名稱"][:1]} {r["代號"]} {r.get("名稱") or ""} {r["類型名稱"][:2]}{arrow} {fmt(r.get("目前價"))}'
+                     f'｜保守目標 {fmt(r.get("保守目標"))}｜失效 {fmt(r.get("失效價"))}')
+    if not today:
+        lines.append('（今天沒有新突破）')
+    elif len(today) > n_max:
+        lines.append(f'…另 {len(today) - n_max} 檔')
+    return lines
+
+
 # ------------------------------------------------------------------ 月營收選股
 PASS_MARKS = ('☑', '☐')
 
@@ -261,6 +280,8 @@ def build_messages(cfg, done=None):
     lines = op_lines + [''] + brk_lines
     if cfg.get('推播技術篩選'):
         lines += [''] + scr_section(cfg, day)
+    if cfg.get('推播三角收斂', True):
+        lines += [''] + tri_section(cfg, day)
     missing = [name for page, name in (('op', '台指期'), ('brk', '突破'), ('rev', '月營收'))
                if done is not None and not done.get(page, True)]
     if missing:
