@@ -1,0 +1,67 @@
+# Daily push to the phone through ntfy (common/notify.py).
+# Runs after each of op-daily, brk-daily and rev-daily finishes; sends once all three pages have
+# today's data, or after 最晚推播時間 (common/notify.json) with a note on what is missing.
+# rev-daily's last scheduled retry (16:31 Taiwan) always triggers one more run, so a trading day
+# is never skipped. Each data day is sent once (data/notify_sent.json).
+# Manual: Actions -> notify -> Run workflow: test = test message, preview = send today's
+# messages now (not logged), daily = same as the automatic run.
+name: notify
+
+on:
+  workflow_run:
+    workflows: [op-daily, brk-daily, rev-daily]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test = 測試訊息；preview = 立刻送出今天的內容（不記錄）；daily = 跟自動執行一樣"
+        type: choice
+        options: [test, preview, daily]
+        default: test
+
+permissions:
+  contents: write
+
+concurrency:
+  group: notify             # one at a time, so a day is never sent twice
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main         # includes the commit the finished workflow just pushed
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: pip install -r requirements.txt
+
+      - name: Push
+        run: |
+          mode="${{ github.event.inputs.mode || 'daily' }}"
+          case "$mode" in
+            test)    python -m common.notify test ;;
+            preview) python -m common.notify preview-send ;;
+            *)       python -m common.notify daily ;;
+          esac
+
+      - name: Record what was sent
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/notify_sent.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "nothing to record"; exit 0
+          fi
+          git commit -m "notify: sent $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 10
+          done
+          exit 1
