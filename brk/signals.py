@@ -11,17 +11,26 @@ The look-back window must be complete (no suspended day inside), so a gap never 
 
 Follow-up: D1..D5 = the stock's next trading days. ret% is against close(T);
 「站穩」 means the close is still above the breakout level (the old high).
-"""
-HOLD, BROKEN = '站穩', '跌破'
 
-COLUMNS = ['日期', '代號', '名稱', '市場', '收盤', '突破價', '突破幅度%', '成交量(張)', '量比', '外資(張)', '投信(張)']
+停損／壓力 (common/levels.py): the stop is the breakout level itself, so 「跌破」 = stop hit on a close.
+壓力 = nearest old high / long moving average above the close (or close + 2 ATR at a new high).
+「先到」 = which came first within D1..Dn: the pressure (day high >= 壓力) or the stop (close < 突破價).
+"""
+from common import levels as lv
+
+HOLD, BROKEN = '站穩', '跌破'
+FIRST_PRESSURE, FIRST_STOP, FIRST_BOTH, FIRST_NONE = '壓力', '停損', '同日', '都沒有'
+
+COLUMNS = ['日期', '代號', '名稱', '市場', '收盤', '突破價', '突破幅度%', '成交量(張)', '量比', '外資(張)', '投信(張)',
+           '停損%', '壓力', '壓力說明', '壓力%', '報酬風險比']
+LEVEL_COLUMNS = ['停損%', '壓力', '壓力說明', '壓力%', '報酬風險比']
 
 
 def track_columns(n):
     cols = ['追蹤天數']
     for k in range(1, n + 1):
         cols += [f'D{k}%', f'D{k}']
-    return cols + ['最大%', '最小%', '狀態']
+    return cols + ['最大%', '最小%', '狀態', '先到']
 
 
 def detect(bars, market_days, day, cfg):
@@ -80,28 +89,54 @@ def scan_day(day, stocks, hist, chips, chips_ok_by_market, cfg):
         if not ok:
             continue
         rows.append({'日期': day.isoformat(), '代號': code, '名稱': name, '市場': market, **hit,
-                     '外資(張)': foreign, '投信(張)': trust})
+                     '外資(張)': foreign, '投信(張)': trust,
+                     **level_columns([bars[d][1:4] for d in market_days[market] if d <= day and d in bars],
+                                     hit['突破價'], cfg)})
     rows.sort(key=lambda r: r['量比'], reverse=True)
     return rows
 
 
-def follow_up(series, sig_day, close, level, n):
+def level_columns(bars, breakout_level, cfg):
+    """bars = ascending [(h, l, c)] up to and including the signal day."""
+    out = lv.levels(bars, cfg, stop_price=breakout_level, stop_label='突破價')
+    return {k: out[k] for k in LEVEL_COLUMNS}
+
+
+def levels_for(series, sig_day, breakout_level, cfg):
+    """Same as level_columns, from a History.series() list (fills rows saved before this feature)."""
+    return level_columns([s[2:5] for s in series if s[0] <= sig_day], breakout_level, cfg)
+
+
+def follow_up(series, sig_day, close, level, n, pressure=None):
     """series = ascending [(date, o, h, l, c, lots)]. Returns the tracking columns as a dict."""
     out = {'追蹤天數': 0}
     after = [s for s in series if s[0] > sig_day][:n]
     rets = []
+    first = None
     for k in range(1, n + 1):
         if k <= len(after):
-            c = after[k - 1][4]
+            high, c = after[k - 1][2], after[k - 1][4]
             r = round((c / close - 1) * 100, 2)
             rets.append(r)
             out[f'D{k}%'], out[f'D{k}'] = r, (HOLD if c > level else BROKEN)
             out['追蹤天數'] = k
+            if first is None:
+                hit_p = pressure is not None and high >= pressure
+                hit_s = c <= level
+                if hit_p and hit_s:
+                    first = f'{FIRST_BOTH} D{k}'
+                elif hit_p:
+                    first = f'{FIRST_PRESSURE} D{k}'
+                elif hit_s:
+                    first = f'{FIRST_STOP} D{k}'
         else:
             out[f'D{k}%'], out[f'D{k}'] = None, None
     out['最大%'] = max(rets) if rets else None
     out['最小%'] = min(rets) if rets else None
     out['狀態'] = verdict(out, n)
+    if first is None and out['追蹤天數'] == n:
+        first = FIRST_NONE
+    out['先到'] = first
     return out
 
 
@@ -132,3 +167,20 @@ def summary(rows, n):
                     '上漲比例%': round(sum(1 for v in vals if v > 0) / len(vals) * 100, 1),
                     '站穩比例%': round(holds / len(done) * 100, 1)})
     return out
+
+
+def first_summary(rows, n):
+    """Over finished signals: how often the pressure or the stop was reached first within n days."""
+    done = [r for r in rows if r.get('追蹤天數') == n and r.get('先到')]
+    if not done:
+        return []
+    count = {FIRST_PRESSURE: 0, FIRST_STOP: 0, FIRST_BOTH: 0, FIRST_NONE: 0}
+    for r in done:
+        count[r['先到'].split(' ')[0]] += 1
+    ratios = [r['報酬風險比'] for r in done if isinstance(r.get('報酬風險比'), (int, float))]
+    return [{'樣本': len(done),
+             '先到壓力%': round(count[FIRST_PRESSURE] / len(done) * 100, 1),
+             '先跌破停損%': round(count[FIRST_STOP] / len(done) * 100, 1),
+             '同日%': round(count[FIRST_BOTH] / len(done) * 100, 1),
+             '都沒有%': round(count[FIRST_NONE] / len(done) * 100, 1),
+             '報酬風險比中位數': sorted(ratios)[len(ratios) // 2] if ratios else None}]

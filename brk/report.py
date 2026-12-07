@@ -3,6 +3,8 @@ from html import escape
 
 from rev.report import link
 
+from common.levels import param
+
 from . import signals
 
 DONE_ROWS_SHOWN = 40
@@ -51,7 +53,35 @@ def track_cells(r, n):
         v = r.get(f'D{k}%')
         out.append(f'<td class="num">{signed(v)} {mark(r.get(f"D{k}"))}</td>' if isnum(v)
                    else '<td class="num">·</td>')
-    return out + [f'<td>{escape(r.get("狀態") or "")}</td>']
+    return out + [f'<td>{escape(r.get("狀態") or "")}</td>', f'<td>{first_mark(r.get("先到"))}</td>']
+
+
+def first_mark(v):
+    if not v:
+        return '·'
+    if v.startswith(signals.FIRST_PRESSURE):
+        return f'<span class="up">{escape(v)}</span>'
+    if v.startswith(signals.FIRST_STOP):
+        return f'<span class="down">{escape(v)}</span>'
+    return escape(v)
+
+
+def pressure_cell(r):
+    label = r.get('壓力說明') or ''
+    if not isnum(r.get('壓力')):
+        return f'<td class="num">– <span class="tag">{escape(label)}</span></td>'
+    return f'<td class="num">{num(r["壓力"], 2)} <span class="tag">{escape(label)}</span></td>'
+
+
+def ratio_cell(v):
+    if not isnum(v):
+        return '<td class="num">–</td>'
+    cls = 'good' if v >= 2 else ('weak' if v < 1 else '')
+    return f'<td class="num"><span class="{cls}">{v:.2f}</span></td>'
+
+
+def lv_mult(cfg):
+    return f'{float(param(cfg, "創高_ATR倍數")):g}'
 
 
 def chip_rule(cfg):
@@ -77,15 +107,26 @@ def render(rows, status, cfg, now):
     fail = str(st.get('結果', '')).startswith('FAIL')
     dk = [f'D{k}' for k in range(1, n + 1)]
 
-    today_html = table(today, ['日期', '代號', '名稱', '收盤', '突破價', '突破%', '量(張)', '量比', '外資(張)', '投信(張)'],
-                       lambda r: base_cells(r) + [f'<td class="num">{signed(r["突破幅度%"])}</td>',
+    today_html = table(today, ['日期', '代號', '名稱', '收盤', '突破價＝停損', '停損%', '壓力', '壓力%', '報酬風險比',
+                               '突破%', '量(張)', '量比', '外資(張)', '投信(張)'],
+                       lambda r: base_cells(r) + [f'<td class="num">{signed(r.get("停損%"))}</td>',
+                                                  pressure_cell(r),
+                                                  f'<td class="num">{signed(r.get("壓力%"))}</td>',
+                                                  ratio_cell(r.get('報酬風險比')),
+                                                  f'<td class="num">{signed(r["突破幅度%"])}</td>',
                                                   f'<td class="num">{num(r["成交量(張)"])}</td>',
                                                   f'<td class="num">{num(r["量比"], 2)}</td>',
                                                   f'<td class="num">{signed(r.get("外資(張)"), 0)}</td>',
                                                   f'<td class="num">{signed(r.get("投信(張)"), 0)}</td>'])
-    track_heads = ['日期', '代號', '名稱', '突破日收', '突破價'] + dk + ['狀態']
-    active_html = table(active, track_heads, lambda r: base_cells(r) + track_cells(r, n))
-    done_html = table(done, track_heads, lambda r: base_cells(r) + track_cells(r, n))
+    track_heads = ['日期', '代號', '名稱', '突破日收', '突破價', '壓力'] + dk + ['狀態', '先到']
+    active_html = table(active, track_heads, lambda r: base_cells(r) + [pressure_cell(r)] + track_cells(r, n))
+    done_html = table(done, track_heads, lambda r: base_cells(r) + [pressure_cell(r)] + track_cells(r, n))
+    first_html = table(signals.first_summary(rows, n),
+                       ['樣本', '先到壓力%', '先跌破停損%', '同日%', '都沒有%', '報酬風險比中位數'],
+                       lambda s: [f'<td class="num">{s["樣本"]}</td>', f'<td class="num">{s["先到壓力%"]}</td>',
+                                  f'<td class="num">{s["先跌破停損%"]}</td>', f'<td class="num">{s["同日%"]}</td>',
+                                  f'<td class="num">{s["都沒有%"]}</td>',
+                                  f'<td class="num">{num(s["報酬風險比中位數"], 2)}</td>'], text_cols=0)
     stats_html = table(stats, ['天數', '樣本', '平均%', '上漲比例%', '站穩比例%'],
                        lambda s: [f'<td>{s["天數"]}</td>',
                                   f'<td class="num">{s["樣本"]}</td>', f'<td class="num">{signed(s["平均%"])}</td>',
@@ -115,6 +156,8 @@ def render(rows, status, cfg, now):
  .scroll {{ overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid var(--line); border-radius:10px; }}
  .up {{ color:var(--up); }} .down {{ color:var(--down); }}
  a {{ color:#1565c0; text-decoration:none; }}
+ .tag {{ color:var(--muted); font-size:11px; }}
+ .good {{ color:var(--up); font-weight:600; }} .weak {{ color:var(--muted); }}
 </style></head><body><main>
 <nav><a href="../">← 台指期籌碼</a><a href="../rev/">月營收選股</a><a href="#today">最新突破</a><a href="#track">追蹤中</a><a href="#stats">統計</a></nav>
 <h1>電子股突破追蹤</h1>
@@ -129,6 +172,8 @@ def render(rows, status, cfg, now):
 {chip_rule(cfg)}、均量 ≥ {cfg["最低均量_張"]} 張、股價 ≥ {cfg["最低股價"]:g}。範圍：上市櫃電子類股（{len(cfg["產業代碼"])} 個產業）。</p>
 
 <h2 id="today">最新突破 {escape(latest)}（{len(today)} 檔）</h2>
+<div class="note">停損＝突破價（收盤跌回前高以下就是假突破）。壓力＝收盤上方最近的前高或長均線；
+上方沒有壓力時標「創高」，以收盤 + {lv_mult(cfg)} × ATR 當參考。報酬風險比＝(壓力−收盤)÷(收盤−停損)，≥ 2 紅字、&lt; 1 灰字；停損距離很小（例如不到 1%）時這個比值會很大，參考價值低。</div>
 {today_html}
 
 <h2 id="track">追蹤中（{len(active)} 檔）</h2>
@@ -137,6 +182,9 @@ def render(rows, status, cfg, now):
 
 <h2 id="stats">歷史統計（已追蹤滿 {n} 日）</h2>
 {stats_html}
+<h3 style="font-size:14px;margin:16px 0 6px">D1～D{n} 先碰到壓力還是停損</h3>
+<div class="note">壓力看當日最高價、停損看收盤價；同一天兩者都碰到記「同日」。</div>
+{first_html}
 
 <h2>最近完成追蹤</h2>
 {done_html}

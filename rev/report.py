@@ -1,6 +1,8 @@
 """Phone page for the revenue screen: 選股表 cards, ETF配息 tables, 周轉率 table."""
 from html import escape
 
+from common.levels import param
+
 from .screen import PASS, isnum
 
 WANTGOO = 'https://www.wantgoo.com/stock/'
@@ -35,7 +37,24 @@ def cls_of(r):
     return ''
 
 
+def level_text(price, label, dist):
+    """e.g. 512.0（MA60 −4.8%）; '–' when there is no value."""
+    if not isnum(price):
+        return escape(label) if label else '–'
+    extra = ' '.join(x for x in (escape(label or ''), f'{dist:+.1f}%' if isnum(dist) else '') if x)
+    return f'{price:,.2f}（{extra}）' if extra else f'{price:,.2f}'
+
+
+def ratio_text(v):
+    if not isnum(v):
+        return '–'
+    cls = 'up' if v >= 2 else ('weak' if v < 1 else '')
+    return f'<span class="{cls}">{v:.2f}</span>'
+
+
 def stock_card(r):
+    stop_txt = level_text(r.get('停損'), r.get('停損說明'), r.get('停損%'))
+    pressure_txt = level_text(r.get('壓力'), r.get('壓力說明'), r.get('壓力%'))
     kv = [
         ('股價', num(r['股價'], 2)), ('PE', num(r['PE'], 2)), ('殖利率', pct(r['殖利率'], 2)),
         ('ROE', pct(r['ROE'])), ('近四季EPS', num(r['近四季EPS'], 2)), ('去年同期EPS', num(r['去年同期EPS'], 2)),
@@ -43,7 +62,8 @@ def stock_card(r):
         ('累計年增率', pct(r['累計年增率'])), ('近3月營收(千)', num(r['近3月營收'])),
         ('近3月年增率', pct(r['近3月年增率'])), ('外資20日(張)', signed(r['外資20日買超'])),
         ('投信20日(張)', signed(r['投信20日買超'])), ('MA20', num(r['MA20'], 1)), ('MA60', num(r['MA60'], 1)),
-        ('MA240', num(r['MA240'], 1)), ('近四季FCF(千)', num(r['近四季FCF'])), ('五段ROE(%)', escape(str(r['五段ROE'] or '–'))),
+        ('MA240', num(r['MA240'], 1)), ('停損建議', stop_txt), ('壓力建議', pressure_txt),
+        ('報酬風險比', ratio_text(r.get('報酬風險比'))), ('近四季FCF(千)', num(r['近四季FCF'])), ('五段ROE(%)', escape(str(r['五段ROE'] or '–'))),
         ('資料段數', num(r['資料段數'])), ('最低ROE', pct(r['最低ROE'])), ('ROE高峰比', num(r['ROE高峰比'], 2)),
         ('現金轉換率', num(r['現金轉換率'], 2)), ('FCF正值段數', num(r['FCF正值段數'])), ('有息負債比', pct(r['有息負債比'])),
     ]
@@ -56,6 +76,7 @@ def stock_card(r):
 <span class="mark">{escape(str(r.get("是否通過") or ""))}</span><span class="sc">{num(r.get("綜合評分"), 1)}</span>
 <span class="ty">{escape(str(r.get("類型") or ""))}</span>
 <span class="sub">股價 {num(r["股價"], 2)}　PE {num(r["PE"], 1)}　近3月年增 {pct(r["近3月年增率"], 0)}</span>
+<span class="sub">停損 {stop_txt}　壓力 {pressure_txt}　報酬風險比 {ratio_text(r.get("報酬風險比"))}</span>
 {f'<span class="why">{reason}</span>' if reason else ''}</summary>
 <div class="grid">{grid}</div>{note}</details>'''
 
@@ -136,7 +157,7 @@ def render(rows, etf_blocks, turnover_data, status, cfg, now):
  .num {{ text-align:right; font-variant-numeric:tabular-nums; }}
  .scroll {{ overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid var(--line); border-radius:10px; }}
  .scroll.tall {{ max-height:70vh; overflow:auto; }}
- .up {{ color:var(--up); }} .down {{ color:var(--down); }}
+ .up {{ color:var(--up); }} .down {{ color:var(--down); }} .weak {{ color:var(--muted); }}
  a {{ color:#1565c0; text-decoration:none; }}
 </style></head><body><main>
 <nav><a href="../">← 台指期籌碼</a><a href="../brk/">電子股突破</a><a href="#stocks">選股表</a><a href="#etf">ETF配息</a><a href="#turnover">周轉率</a></nav>
@@ -152,6 +173,9 @@ def render(rows, etf_blocks, turnover_data, status, cfg, now):
 
 <h2 id="stocks">選股表（通過 {passed} 檔／共 {len(rows)} 檔）</h2>
 <div class="note">☑ 通過（橘底）、☐ 未通過；點一下展開全部欄位。股號連到玩股網技術線圖。門檻：近3月年增率 &gt; {cfg["門檻_年增率"]:.0%}、累計年增率 &gt; {cfg["門檻_累計年增率"]:.0%}、類型＝績優、EPS 成長、FCF &gt; {cfg["門檻_FCF"]}。</div>
+<div class="note">停損＝近 {param(cfg, "停損_低點天數")} 日最低價、MA{param(cfg, "停損_均線")}、股價 − {float(param(cfg, "停損_ATR倍數")):g} × ATR 三者中，低於股價的最高者；
+壓力＝股價上方最近的 {param(cfg, "壓力_高點天數")} 日高點或 MA{"／MA".join(str(n) for n in param(cfg, "壓力_均線"))}，上方沒有時標「創高」並以股價 + {float(param(cfg, "創高_ATR倍數")):g} × ATR 當參考。
+報酬風險比＝(壓力−股價)÷(股價−停損)，≥ 2 紅字、&lt; 1 灰字。只是價位參考，不是買賣訊號。</div>
 {cards}
 
 <h2 id="etf">ETF配息</h2>

@@ -55,7 +55,7 @@ def save_json(name, data):
 
 # ------------------------------------------------------------------ signals file
 INT_COLS = {'成交量(張)', '外資(張)', '投信(張)', '追蹤天數'}
-TEXT_COLS = {'日期', '代號', '名稱', '市場', '狀態'} | {f'D{k}' for k in range(1, 21)}
+TEXT_COLS = {'日期', '代號', '名稱', '市場', '狀態', '壓力說明', '先到'} | {f'D{k}' for k in range(1, 21)}
 
 
 def load_signals():
@@ -85,6 +85,21 @@ def save_signals(rows, n):
             w.writerow(cols)
             for r in rows:
                 w.writerow(['' if r.get(c) is None else r[c] for c in cols])
+
+
+def fill_levels(rows, hist, cfg, n):
+    """Follow-up for rows still being tracked; 停損／壓力 and 先到 for rows saved before that feature."""
+    for r in rows:
+        missing_levels = r.get('壓力說明') is None
+        if (r.get('追蹤天數') or 0) >= n and r.get('先到') is not None and not missing_levels:
+            continue
+        series = hist.series(r['代號'])
+        if not series:
+            continue
+        day = datetime.strptime(r['日期'], '%Y-%m-%d').date()
+        if missing_levels and any(s[0] == day for s in series):
+            r.update(signals.levels_for(series, day, r['突破價'], cfg))
+        r.update(signals.follow_up(series, day, r['收盤'], r['突破價'], n, r.get('壓力')))
 
 
 # ------------------------------------------------------------------ download
@@ -222,12 +237,7 @@ def update(backfill=False, rescan_all=False):
 
     done_days = {d.isoformat() for d in scanned}
     rows = [r for r in load_signals() if r['日期'] not in done_days] + found
-    for r in rows:
-        if (r.get('追蹤天數') or 0) < n:
-            series = hist.series(r['代號'])
-            if series:
-                day = datetime.strptime(r['日期'], '%Y-%m-%d').date()
-                r.update(signals.follow_up(series, day, r['收盤'], r['突破價'], n))
+    fill_levels(rows, hist, cfg, n)
     rows.sort(key=lambda r: (r['日期'], r['量比'] or 0), reverse=True)
     save_signals(rows, n)
 
