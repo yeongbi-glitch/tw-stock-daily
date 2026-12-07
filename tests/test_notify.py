@@ -49,6 +49,7 @@ class Base(unittest.TestCase):
             mock.patch.object(notify, 'OP_SIGNALS', os.path.join(t, 'op.csv')),
             mock.patch.object(notify, 'REV_STOCKS', os.path.join(t, 'stocks.json')),
             mock.patch.object(notify, 'REV_STATUS', os.path.join(t, 'rev_status.json')),
+            mock.patch.object(notify, 'TRI_DATA', os.path.join(t, 'tri.json')),
             mock.patch('builtins.print'),
         ]
         for p in self.patches:
@@ -62,6 +63,12 @@ class Base(unittest.TestCase):
         brk_main.save_signals([BRK_TODAY, BRK_ACTIVE], 5)
         brk_main.save_json('status.json', {'行情資料日': DAY, '結果': 'OK: test'})
         scr_main.save_signals([], 5)
+        with open(notify.TRI_DATA, 'w', encoding='utf-8') as f:
+            json.dump({'results': [
+                {'代號': '3609', '名稱': '三一東林', '週期名稱': '日線', '類型名稱': '上升三角', '狀態': 'breakout_up',
+                 '突破日': DAY, '目標方向': 'up', '目前價': 36.6, '保守目標': 39.82, '失效價': 25.55},
+                {'代號': '3438', '名稱': '類比科', '週期名稱': '日線', '類型名稱': '下降三角', '狀態': 'forming',
+                 '突破日': None, '目標方向': 'down', '目前價': 45.5, '保守目標': 32.76, '失效價': 55.0}]}, f, ensure_ascii=False)
         self.write_rev([rev_stock('2330', 2, True, 70.0), rev_stock('2059', 1, True, 75.0),
                         rev_stock('3006', None, False, 80.0), rev_stock('2317', None, False, 50.0)])
 
@@ -89,6 +96,7 @@ class Content(Base):
                  '【電子股突破】1 檔', '3029 零壹 152.00｜停損 151.50(-0.3%)', '【突破追蹤中】1 檔',
                  '12/02 2313 華通 D3 -4.0% 跌破']
         order.append('【技術篩選】突破型 0・回測型 0')      # 推播技術篩選 = true in notify.json
+        order += ['【三角收斂】今天突破 1・收斂中 1', '日 3609 三一東林 上升↑ 36.60｜保守目標 39.82｜失效 25.55']
         positions = [body.index(x) for x in order]
         self.assertEqual(positions, sorted(positions))
         self.assertNotIn('不完整', body)
