@@ -112,3 +112,24 @@ class ChipStore:
     def put(self, day, chips, codes):
         """Keep only the scanned stocks; an empty dict still marks the day as downloaded."""
         self.days[day] = {c: v for c, v in chips.items() if c in codes}
+
+
+STOCKS = os.path.join(ROOT, 'data', 'brk_stocks.csv')
+
+
+def save_stocks(stocks):
+    """data/brk_stocks.csv  代號,名稱,市場 — the electronics list of the last run (used by scr/)."""
+    os.makedirs(os.path.dirname(STOCKS), exist_ok=True)
+    with open(STOCKS, 'w', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['代號', '名稱', '市場'])
+        for code in sorted(stocks):
+            w.writerow([code, *stocks[code]])
+
+
+def load_stocks():
+    """{code: (name, market)}; empty when the file does not exist yet."""
+    if not os.path.exists(STOCKS):
+        return {}
+    with open(STOCKS, encoding='utf-8-sig', newline='') as f:
+        return {r['代號']: (r['名稱'], r['市場']) for r in csv.DictReader(f)}

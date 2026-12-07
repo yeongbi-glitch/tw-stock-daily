@@ -159,7 +159,7 @@ def render(rows, status, cfg, now):
  .tag {{ color:var(--muted); font-size:11px; }}
  .good {{ color:var(--up); font-weight:600; }} .weak {{ color:var(--muted); }}
 </style></head><body><main>
-<nav><a href="../">← 台指期籌碼</a><a href="../rev/">月營收選股</a><a href="#today">最新突破</a><a href="#track">追蹤中</a><a href="#stats">統計</a></nav>
+<nav><a href="../">← 台指期籌碼</a><a href="../rev/">月營收選股</a><a href="../scr/">技術篩選</a><a href="#today">最新突破</a><a href="#track">追蹤中</a><a href="#stats">統計</a></nav>
 <h1>電子股突破追蹤</h1>
 <div class="muted">頁面更新 {now.strftime("%Y-%m-%d %H:%M")}（台灣時間）</div>
 <div class="status{' fail' if fail else ''}">
