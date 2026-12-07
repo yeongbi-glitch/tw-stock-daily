@@ -5,13 +5,16 @@ A row is a dict keyed by the column names below (same order as the Excel table).
 from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
+from common import levels
+
 from . import net
 from .net import log, to_number, to_ratio, val
 
 COLUMNS = ['股號', '公司名稱', '股價', 'PE', '殖利率', 'ROE', '近四季EPS', '當月營收', '月增率', '年增率',
            '累計年增率', '近3月營收', '外資20日買超', '投信20日買超', 'MA20', 'MA60', 'MA240', '是否通過',
            '綜合評分', '排名', '類型', '去年同期EPS', '近四季FCF', '近3月年增率', '原因／提醒', '五段ROE',
-           '資料段數', '最低ROE', 'ROE高峰比', '現金轉換率', 'FCF正值段數', '有息負債比', '備註']
+           '資料段數', '最低ROE', 'ROE高峰比', '現金轉換率', 'FCF正值段數', '有息負債比', '備註',
+           '停損', '停損說明', '停損%', '壓力', '壓力說明', '壓力%', '報酬風險比']
 
 URL_TW_REVENUE = 'https://openapi.twse.com.tw/v1/opendata/t187ap05_L'
 URL_OTC_REVENUE = 'https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O'
@@ -93,24 +96,37 @@ def load_bulk_valuation(rows, index, use_pe, use_yield):
 
 
 # ------------------------------------------------------------------ per-stock FinMind history
-def apply_prices(records, row, splits):
-    closes, last_date = [], ''
+def apply_prices(records, row, splits, cfg=None):
+    """股價、均線，以及停損／壓力建議（common/levels.py）。
+
+    Highs and lows get the same split factor as the closes, so an old high from before a split
+    never shows up as a false 壓力. A missing high/low falls back to the close.
+    """
+    bars, last_date = [], ''                       # [high, low, close], split-adjusted
     for rec in records:
         price = to_number(rec.get('close'))
         if price is None or price <= 0:
             continue
         change = to_number(rec.get('spread'))
-        if closes and change is not None:
-            factor = (price - change) / closes[-1]
+        if bars and change is not None:
+            factor = (price - change) / bars[-1][2]
             if factor > 0 and abs(factor - 1) > SPLIT_TRIGGER:
-                closes = [c * factor for c in closes]
+                bars = [[v * factor for v in b] for b in bars]
                 splits[str(rec.get('date'))] = factor
-        closes.append(price)
+        high = to_number(rec.get('max'))
+        low = to_number(rec.get('min'))
+        if high is None or high < price:
+            high = price
+        if low is None or low <= 0 or low > price:
+            low = price
+        bars.append([high, low, price])
         last_date = rec.get('date')
-    if closes:
+    if bars:
+        closes = [b[2] for b in bars]
         row['股價'] = closes[-1]
         for col, span in (('MA20', 20), ('MA60', 60), ('MA240', 240)):
             row[col] = sum(closes[-span:]) / span if len(closes) >= span else None
+        row.update(levels.levels([tuple(b) for b in bars], cfg))
         note_latest('price_date', last_date)
 
 
@@ -371,7 +387,7 @@ def load_stock_history(row, today, flags, revenue_month):
     if records is None:
         note_failure(code, '股價')
         return
-    apply_prices(records, row, splits)
+    apply_prices(records, row, splits, flags)
 
     records = net.finmind('TaiwanStockInstitutionalInvestorsBuySell', code, today - timedelta(days=DAYS_CHIP))
     if records is None:

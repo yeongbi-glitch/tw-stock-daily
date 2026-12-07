@@ -107,6 +107,31 @@ class Rules(unittest.TestCase):
         t = signals.follow_up(self.h.series('3105'), DAYS[BO], 110.0, 101.0, 5)
         self.assertEqual((t['D2'], t['狀態']), ('跌破', '假突破'))
 
+    def test_levels_on_breakout(self):
+        rows = signals.scan_day(DAYS[BO], STOCKS, self.h, {'2330': (10, 5), '3105': (10, 5)},
+                                {'TWSE': True, 'TPEX': True}, CFG)
+        r = {x['代號']: x for x in rows}['2330']
+        # stop = breakout level 101 -> -8.18 %; no old high / MA above 110 -> new high, 110 + 2 x ATR14
+        # ATR14 = (13 x 2 + 11) / 14 on the fake bars (breakout bar: high 111 vs previous close 100)
+        self.assertEqual(r['停損%'], -8.18)
+        self.assertEqual(r['壓力說明'], '創高')
+        self.assertAlmostEqual(r['壓力'], round(110 + 2 * 37 / 14, 2))
+        self.assertEqual(r['報酬風險比'], round((r['壓力'] - 110) / 9, 2))
+
+    def test_first_pressure_or_stop(self):
+        t = signals.follow_up(self.h.series('2330'), DAYS[BO], 110.0, 101.0, 5, pressure=115.43)
+        self.assertEqual(t['先到'], '壓力 D4')                # D4 high 116
+        t = signals.follow_up(self.h.series('3105'), DAYS[BO], 110.0, 101.0, 5, pressure=115.43)
+        self.assertEqual(t['先到'], '停損 D2')                # D2 closes 100 <= 101
+        t = signals.follow_up(self.h.series('2330'), DAYS[BO], 110.0, 101.0, 5, pressure=200.0)
+        self.assertEqual(t['先到'], '都沒有')
+        t = signals.follow_up(self.h.series('2330'), DAYS[BO], 110.0, 101.0, 5, pressure=None)
+        self.assertEqual(t['先到'], '都沒有')
+        s = signals.first_summary([{'追蹤天數': 5, '先到': '壓力 D4', '報酬風險比': 0.6},
+                                   {'追蹤天數': 5, '先到': '停損 D2', '報酬風險比': 0.4},
+                                   {'追蹤天數': 3, '先到': None}], 5)
+        self.assertEqual((s[0]['樣本'], s[0]['先到壓力%'], s[0]['先跌破停損%']), (2, 50.0, 50.0))
+
 
 class Parsers(unittest.TestCase):
     def test_twse_day_page(self):
@@ -159,6 +184,8 @@ class Pipeline(unittest.TestCase):
                 self.assertEqual(len(rows), 2)
                 status = {r['代號']: r['狀態'] for r in rows}
                 self.assertEqual(status, {'2330': '有效突破', '3105': '假突破'})
+                first = {r['代號']: r['先到'] for r in rows}
+                self.assertEqual(first, {'2330': '壓力 D4', '3105': '停損 D2'})   # survives the CSV round trip
                 with open(os.path.join(tmp, 'docs', 'index.html'), encoding='utf-8') as f:
                     html = f.read()
                 self.assertIn('有效突破', html)
