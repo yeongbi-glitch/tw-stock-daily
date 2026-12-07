@@ -349,3 +349,111 @@ def weekly(daily):
             out.append({'key': key, 't': b['t'], 'last_day': b['t'], 'o': b['o'], 'h': b['h'],
                         'l': b['l'], 'c': b['c'], 'v': b['v']})
     return out
+
+
+# ------------------------------------------------------------------ 近期趨勢線 (pinned charts without a triangle)
+def _side_line(bars, piv, key, upper, lo_idx, tol, max_out):
+    """Trend line through the latest pivot and one earlier pivot of the window, with no pivot of
+    the window beyond it (up to max_out false breaks). Ranked by touches, then the longer line.
+    When the latest pivot is the window's extreme no such line exists: a horizontal line there.
+    Returns (Line, touch indexes, anchor index) or None."""
+    pts = [i for i in piv if i >= lo_idx]
+    if not pts:
+        return None
+    j = pts[-1]
+    best = None
+    for i in pts[:-1]:
+        line = Line.through(i, bars[i][key], j, bars[j][key])
+        out, touches = 0, []
+        for x in pts:
+            if x < i:
+                continue
+            d = bars[x][key] - line.at(x)
+            if (upper and d > tol) or (not upper and d < -tol):
+                out += 1
+            elif abs(d) <= tol:
+                touches.append(x)
+        if out > max_out:
+            continue
+        rank = (len(touches), -i)
+        if best is None or rank > best[0]:
+            best = (rank, line, touches, i)
+    if best is None:
+        return Line(bars[j][key], 0.0), [j], j
+    return best[1], best[2], best[3]
+
+
+def recent_extremes(bars, w):
+    """Pivots near the end that do not have w bars on their right yet: the bar is above (below)
+    the w bars on its left and not below (above) any bar after it. The forming last bar is excluded."""
+    highs, lows = [], []
+    last = len(bars) - 1
+    for i in range(max(w, last - w + 1), last):
+        left, right = bars[i - w:i], bars[i + 1:]
+        if all(b['h'] < bars[i]['h'] for b in left) and all(b['h'] <= bars[i]['h'] for b in right):
+            highs.append(i)
+        if all(b['l'] > bars[i]['l'] for b in left) and all(b['l'] >= bars[i]['l'] for b in right):
+            lows.append(i)
+    return highs, lows
+
+
+def trendlines(bars, cfg, tf):
+    """Recent resistance and support lines of any shape (channel, wedge, broadening...).
+
+    Uses the pivots of the last 趨勢線根數 bars. Returns a dict shaped like a triangle result
+    (lines, touches, current line values) with 狀態 'trend', or None without enough bars.
+    """
+    w = cfg['轉折點窗格'][tf]
+    n = cfg['趨勢線根數'][tf]
+    if len(bars) < 2 * w + 10:
+        return None
+    last = len(bars) - 1
+    lo_idx = max(0, last - n)
+    atr = atr_series(bars, cfg['ATR天數'])
+    a = atr[last] or 0.0
+    tol = max(cfg['觸碰_ATR倍數'] * a, cfg['觸碰_最小比例'] * bars[last]['c'])
+    ph, pl = pivots(bars, w)
+    eh, el = recent_extremes(bars, w)
+    ph = sorted(set(ph) | set(eh))
+    pl = sorted(set(pl) | set(el))
+    res = _side_line(bars, ph, 'h', True, lo_idx, tol, cfg['趨勢線_最多排除'])
+    sup = _side_line(bars, pl, 'l', False, lo_idx, tol, cfg['趨勢線_最多排除'])
+    if res is None or sup is None:
+        return None
+    r_line, r_touch, r_start = res
+    s_line, s_touch, s_start = sup
+    close = bars[last]['c']
+    cur_r, cur_s = r_line.at(last), s_line.at(last)
+    r_pct = r_line.b / close * 100                          # % of price per bar
+    s_pct = s_line.b / close * 100
+    flat = cfg['趨勢線_水平門檻%'][tf]
+
+    def word(p):
+        return '持平' if abs(p) < flat else ('往上' if p > 0 else '往下')
+
+    widening = (cur_r - cur_s) > (r_line.at(min(r_start, s_start)) - s_line.at(min(r_start, s_start)))
+    rw, sw = word(r_pct), word(s_pct)
+    if rw == sw and rw != '持平':
+        # same direction: about the same slope = 通道; otherwise widening = 擴散, narrowing = 楔形
+        ratio = abs(r_pct) / abs(s_pct)
+        if 1 / cfg['趨勢線_通道斜率比'] <= ratio <= cfg['趨勢線_通道斜率比']:
+            kind = '通道'
+        else:
+            kind = '擴散' if widening else '楔形'
+        shape = ('上升' if rw == '往上' else '下降') + kind
+    elif rw == '往下' and sw == '往上':
+        shape = '收斂'
+    elif rw == '往上' and sw == '往下':
+        shape = '擴散'
+    else:
+        shape = f'壓力{rw}／支撐{sw}'
+    touches = sorted([(x, bars[x]['h'], 'resistance') for x in r_touch] +
+                     [(x, bars[x]['l'], 'support') for x in s_touch])
+    return {'狀態': 'trend', '類型名稱': shape, 'last': last,
+            '阻力線': (r_line.a, r_line.b), '支撐線': (s_line.a, s_line.b),
+            '阻力起點': r_start, '支撐起點': s_start, '觸碰': touches,
+            '目前價': close, '目前阻力': round(cur_r, 4), '目前支撐': round(cur_s, 4),
+            '距阻力': round(close / cur_r - 1, 4) if cur_r else None,
+            '距支撐': round(close / cur_s - 1, 4) if cur_s else None,
+            '阻力每根%': round(r_pct, 3), '支撐每根%': round(s_pct, 3),
+            '突破壓力': close > cur_r, '跌破支撐': close < cur_s}
