@@ -88,10 +88,12 @@ class Content(Base):
                  'K/D：64.7 / 69.4', 'MA5/10/20：40,855 / 40,276 / 40,429', '支撐：38,650（低區間）',
                  '【電子股突破】1 檔', '3029 零壹 152.00｜停損 151.50(-0.3%)', '【突破追蹤中】1 檔',
                  '12/02 2313 華通 D3 -4.0% 跌破']
+        order.append('【技術篩選】突破型 0・回測型 0')      # 推播技術篩選 = true in notify.json
         positions = [body.index(x) for x in order]
         self.assertEqual(positions, sorted(positions))
-        self.assertNotIn('技術篩選', body)                 # off in notify.json
         self.assertNotIn('不完整', body)
+        _, msgs = notify.build_messages({**CFG, '推播技術篩選': False})
+        self.assertNotIn('技術篩選', msgs[0][1])
 
     def test_watch_list_order(self):
         _, msgs = notify.build_messages(CFG)
@@ -151,7 +153,8 @@ class Daily(Base):
         self.assertEqual(reason, 'sent 2 message(s)')
         self.assertEqual([m['title'][:4] for m in sent], ['台股盤後', '月營收選'])
         self.assertEqual(sent[0]['topic'], CFG['ntfy主題'])
-        self.assertEqual([a['label'] for a in sent[0]['actions']], ['台指期', '突破', '月營收'])
+        self.assertEqual([a['label'] for a in sent[0]['actions']], ['突破', '技術篩選', '月營收'])
+        self.assertEqual(sent[0]['click'], CFG['網頁'])        # tapping opens the 台指期 page
         reason, sent = self.run_daily({'op': True, 'brk': True, 'rev': True}, NOW)
         self.assertTrue(reason.startswith('already sent'))
         self.assertEqual(sent, [])

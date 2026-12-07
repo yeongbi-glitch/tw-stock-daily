@@ -1,7 +1,7 @@
 """Daily push to the phone through ntfy (https://ntfy.sh).
 
 Message 1  台指期（強化方向、外資期貨淨部位、高低區間、K/D、MA5/10/20、支撐）
-           → 電子股突破（今天的訊號）→ 追蹤中
+           → 電子股突破（今天的訊號）→ 追蹤中 → 技術篩選（推播技術篩選 = true 時）
 Message 2+ 月營收選股：全部自選股（太長時自動拆成幾則）
 
   python -m common.notify          # daily: send once all pages have today's data (or after 最晚推播時間)
@@ -175,6 +175,8 @@ def scr_section(cfg, day):
     n_max = int(cfg['每段最多檔數'])
     lines = [f'【技術篩選】突破型 {bo}・回測型 {len(rows) - bo}']
     lines += [f'{r["型態"][:2]} ' + stock_line(r) for r in rows[:n_max]] or ['（無）']
+    if len(rows) > n_max:
+        lines.append(f'…另 {len(rows) - n_max} 檔')
     return lines
 
 
@@ -283,8 +285,9 @@ def send(cfg, title, body, tags):
     page = cfg['網頁']
     payload = {'topic': topic, 'title': title, 'message': body, 'tags': tags,
                'priority': int(cfg.get('優先度', 3)), 'click': page,
-               'actions': [{'action': 'view', 'label': '台指期', 'url': page},
-                           {'action': 'view', 'label': '突破', 'url': page + 'brk/'},
+               # ntfy allows 3 buttons; tapping the notification itself opens the 台指期 page
+               'actions': [{'action': 'view', 'label': '突破', 'url': page + 'brk/'},
+                           {'action': 'view', 'label': '技術篩選', 'url': page + 'scr/'},
                            {'action': 'view', 'label': '月營收', 'url': page + 'rev/'}]}
     req = urllib.request.Request(base, data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
                                  headers={'Content-Type': 'application/json'}, method='POST')
