@@ -1,4 +1,5 @@
-# Electronics breakout scan + D1..D5 follow-up (page: docs/brk/).
+# Electronics breakout scan + D1..D5 follow-up (page: docs/brk/),
+# then the 5-level technical screen on the same prices (page: docs/scr/, no extra downloads).
 # Times are UTC (Taiwan = UTC+8): 15:21, retries 15:51 and 16:21 Taiwan.
 # A retry skips itself when today's data is already in (tools/check_today.py).
 # GitHub cron has not fired for this repo, so cron-job.org calls workflow_dispatch
@@ -56,6 +57,11 @@ jobs:
       - name: Run
         if: steps.check.outputs.run != 'false'
         run: python -m brk.main "${{ github.event.inputs.mode || 'update' }}"
+
+      - name: Technical screen (scr)
+        if: steps.check.outputs.run != 'false'
+        continue-on-error: true      # a screen error must not block the breakout page commit
+        run: python -m scr.main "${{ github.event.inputs.mode == 'build' && 'build' || 'update' }}"
 
       - name: Commit results
         if: steps.check.outputs.run != 'false'

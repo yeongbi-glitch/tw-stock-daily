@@ -39,9 +39,30 @@
 | `brk/config.json` | 門檻參數 |
 | `docs/brk/index.html` | 手機網頁（自動產生） |
 
-離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels -v`
+離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr -v`
 
 歷史統計不代表未來，也不是投資建議。
+
+## 電子股技術篩選（scr/）
+
+- 手機看：https://yeongbi-glitch.github.io/tw-stock-daily/scr/
+- 跟在 brk-daily 後面執行（同一個 workflow），用 `data/brk_history.csv` 的日 K，**不另外下載**
+- 5 關：週線（週 MACD、週 MA13／MA26）→ 趨勢（MA20／MA60）→ 動能（日 MACD 翻正或黃金交叉）→ 量能（量 > 5 日均量 × 1.3 且收紅）→ 型態
+  - 突破型：過 0～3 關，布林收斂或盤整後，長紅收在布林上軌之上；停損＝長紅低點與 MA20 取高者
+  - 回測型：過 0～1 關，MA20 上升、量縮回測 MA20 守住；停損＝MA20 與當日低點取低者
+- 流動性：均量 ≥ 500 張、股價 ≥ 10（跟 brk 相同）
+- 標記「新增」／「續留・第 N 天」、歷史紀錄（每天的候選，點開看 D1～D5）、依型態分開的統計
+- 每次執行都重掃整段歷史，改 `scr/config.json` 門檻後下次執行就全部套用；已經超出歷史範圍的舊訊號保留不動
+- 週線需要約 30 週資料，所以 `歷史保留交易日` 改成 260：**第一次請到 Actions → brk-daily → Run workflow → `backfill`**，把歷史補到 260 天
+- `data/brk_stocks.csv`：brk 每次執行存下的電子股清單（代號、名稱、市場），篩選頁用它對應名稱
+
+| 檔案 | 內容 |
+|---|---|
+| `scr/rules.py` | 5 關規則 |
+| `scr/indicators.py` | MA、EMA、MACD、布林、週線（純 Python） |
+| `scr/config.json` | 門檻參數 |
+| `data/scr_signals.csv` | 全部候選與 D1～D5 追蹤 |
+| `docs/scr/index.html` | 手機網頁（自動產生） |
 
 ## 停損／壓力建議（common/levels.py）
 

@@ -20,7 +20,7 @@ from datetime import datetime, time, timedelta, timezone
 from rev.net import log
 
 from . import market, report, signals
-from .history import ChipStore, History
+from .history import ChipStore, History, save_stocks
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
 OUT = os.path.join(ROOT, 'docs', 'brk')
@@ -197,6 +197,7 @@ def update(backfill=False, rescan_all=False):
         build()
         return 0                     # like rev: keep the page, show FAIL in its status
 
+    save_stocks(stocks)
     budget = Budget(cfg['單次執行上限_分'])
     keep = cfg['歷史保留交易日']
     hist = History.load()

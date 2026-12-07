@@ -160,7 +160,7 @@ def render(rows, etf_blocks, turnover_data, status, cfg, now):
  .up {{ color:var(--up); }} .down {{ color:var(--down); }} .weak {{ color:var(--muted); }}
  a {{ color:#1565c0; text-decoration:none; }}
 </style></head><body><main>
-<nav><a href="../">← 台指期籌碼</a><a href="../brk/">電子股突破</a><a href="#stocks">選股表</a><a href="#etf">ETF配息</a><a href="#turnover">周轉率</a></nav>
+<nav><a href="../">← 台指期籌碼</a><a href="../brk/">電子股突破</a><a href="../scr/">技術篩選</a><a href="#stocks">選股表</a><a href="#etf">ETF配息</a><a href="#turnover">周轉率</a></nav>
 <h1>月營收選股</h1>
 <div class="muted">頁面更新 {now.strftime("%Y-%m-%d %H:%M")}（台灣時間）</div>
 <div class="status{' fail' if fail else ''}">
