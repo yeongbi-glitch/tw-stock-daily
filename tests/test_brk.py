@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from unittest import mock
 
 from brk import history, main, market, signals
+from common import baseline
 
 CFG = main.load_config()
 
@@ -161,6 +162,7 @@ class Pipeline(unittest.TestCase):
                 mock.patch.object(history, 'DAYS', os.path.join(tmp, 'd.csv')),
                 mock.patch.object(history, 'CHIPS', os.path.join(tmp, 'c.csv')),
                 mock.patch.object(history, 'STOCKS', os.path.join(tmp, 'k.csv')),
+                mock.patch.object(baseline, 'PATH', os.path.join(tmp, 'b.csv')),
                 mock.patch.object(main, 'SIGNALS', os.path.join(tmp, 's.csv')),
                 mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
                 mock.patch.object(market, 'electronics', lambda cfg: STOCKS),
@@ -202,6 +204,7 @@ class Pipeline(unittest.TestCase):
                 mock.patch.object(history, 'DAYS', os.path.join(tmp, 'd.csv')),
                 mock.patch.object(history, 'CHIPS', os.path.join(tmp, 'c.csv')),
                 mock.patch.object(history, 'STOCKS', os.path.join(tmp, 'k.csv')),
+                mock.patch.object(baseline, 'PATH', os.path.join(tmp, 'b.csv')),
                 mock.patch.object(main, 'SIGNALS', os.path.join(tmp, 's.csv')),
                 mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
                 mock.patch.object(market, 'electronics', lambda cfg: STOCKS),
@@ -237,6 +240,7 @@ class Pipeline(unittest.TestCase):
                 mock.patch.object(history, 'DAYS', os.path.join(tmp, 'd.csv')),
                 mock.patch.object(history, 'CHIPS', os.path.join(tmp, 'c.csv')),
                 mock.patch.object(history, 'STOCKS', os.path.join(tmp, 'k.csv')),
+                mock.patch.object(baseline, 'PATH', os.path.join(tmp, 'b.csv')),
                 mock.patch.object(main, 'SIGNALS', os.path.join(tmp, 's.csv')),
                 mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
                 mock.patch.object(market, 'electronics', lambda cfg: STOCKS),

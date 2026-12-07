@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from brk import signals as brk_signals
 from brk.history import History, load_stocks
+from common import baseline
 from rev.net import log
 
 from . import report, rules
@@ -143,6 +144,7 @@ def update():
     mark_streaks(rows, trade_days)
     rows.sort(key=lambda r: (r['日期'], r['型態'] == rules.BREAKOUT, r.get('量比') or 0), reverse=True)
     save_signals(rows, n)
+    baseline.save(baseline.compute(hist, n, cfg['最低均量_張'], cfg['最低股價']), n)
 
     last = trade_days[-1].isoformat()
     today = [r for r in found if r['日期'] == last]
@@ -163,7 +165,7 @@ def update():
 
 def build():
     cfg = load_config()
-    html = report.render(load_signals(), load_json('status.json', {}), cfg, datetime.now(TW))
+    html = report.render(load_signals(), load_json('status.json', {}), cfg, datetime.now(TW), baseline.load())
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(html)

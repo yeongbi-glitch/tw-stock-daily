@@ -96,14 +96,43 @@ def chip_rule(cfg):
     return '（' + joiner.join(parts) + '）' if len(parts) > 1 else parts[0]
 
 
-def render(rows, status, cfg, now):
+def t_cell(v):
+    if not isnum(v):
+        return '<td class="num">–</td>'
+    cls = 'good' if abs(v) >= 2 else 'weak'
+    return f'<td class="num"><span class="{cls}">{v:.2f}</span></td>'
+
+
+STATS_HEADS = ['天數', '樣本', '平均%', '基準%', '超額%', '贏基準%', 't值', '上漲比例%']
+
+
+def stats_table(stats, hold_head='站穩比例%'):
+    """D1..Dn statistics with the same-day baseline (common/baseline.py)."""
+    return table(stats, STATS_HEADS + [hold_head],
+                 lambda s: [f'<td>{s["天數"]}</td>', f'<td class="num">{s["樣本"]}</td>',
+                            f'<td class="num">{signed(s["平均%"])}</td>',
+                            f'<td class="num">{signed(s.get("基準%"))}</td>',
+                            f'<td class="num"><b>{signed(s.get("超額%"))}</b></td>',
+                            f'<td class="num">{num(s.get("贏基準%"), 1)}</td>',
+                            t_cell(s.get('t值')),
+                            f'<td class="num">{s["上漲比例%"]}</td>', f'<td class="num">{s["站穩比例%"]}</td>'],
+                 text_cols=1)
+
+
+BASELINE_NOTE = ('基準％＝同一天所有電子股（均量、股價門檻相同）之後第 k 天的平均漲跌％；'
+                 '超額％＝訊號的漲跌％ − 基準％，正的才代表贏過大盤；贏基準％＝超額 &gt; 0 的比例；'
+                 't 值＝超額％除以它的誤差（同一天的訊號會一起漲跌，誤差依訊號日分群計算），'
+                 '|t| ≥ 2 紅字，小於 2 代表差異可能只是運氣。')
+
+
+def render(rows, status, cfg, now, base=None):
     n = cfg['追蹤天數']
     st = status or {}
     latest = str(st.get('行情資料日') or (rows[0]['日期'] if rows else ''))   # newest data day
     today = [r for r in rows if r['日期'] == latest]
     active = [r for r in rows if r['日期'] != latest and (r.get('追蹤天數') or 0) < n]
     done = [r for r in rows if (r.get('追蹤天數') or 0) >= n][:DONE_ROWS_SHOWN]
-    stats = signals.summary(rows, n)
+    stats = signals.summary(rows, n, base)
     fail = str(st.get('結果', '')).startswith('FAIL')
     dk = [f'D{k}' for k in range(1, n + 1)]
 
@@ -127,10 +156,7 @@ def render(rows, status, cfg, now):
                                   f'<td class="num">{s["先跌破停損%"]}</td>', f'<td class="num">{s["同日%"]}</td>',
                                   f'<td class="num">{s["都沒有%"]}</td>',
                                   f'<td class="num">{num(s["報酬風險比中位數"], 2)}</td>'], text_cols=0)
-    stats_html = table(stats, ['天數', '樣本', '平均%', '上漲比例%', '站穩比例%'],
-                       lambda s: [f'<td>{s["天數"]}</td>',
-                                  f'<td class="num">{s["樣本"]}</td>', f'<td class="num">{signed(s["平均%"])}</td>',
-                                  f'<td class="num">{s["上漲比例%"]}</td>', f'<td class="num">{s["站穩比例%"]}</td>'], text_cols=1)
+    stats_html = stats_table(stats)
 
     return f'''<!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
@@ -181,6 +207,7 @@ def render(rows, status, cfg, now):
 {active_html}
 
 <h2 id="stats">歷史統計（已追蹤滿 {n} 日）</h2>
+<div class="note">{BASELINE_NOTE}</div>
 {stats_html}
 <h3 style="font-size:14px;margin:16px 0 6px">D1～D{n} 先碰到壓力還是停損</h3>
 <div class="note">壓力看當日最高價、停損看收盤價；同一天兩者都碰到記「同日」。</div>

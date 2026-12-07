@@ -39,7 +39,7 @@
 | `brk/config.json` | 門檻參數 |
 | `docs/brk/index.html` | 手機網頁（自動產生） |
 
-離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr -v`
+離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr tests.test_baseline -v`
 
 歷史統計不代表未來，也不是投資建議。
 
@@ -63,6 +63,16 @@
 | `scr/config.json` | 門檻參數 |
 | `data/scr_signals.csv` | 全部候選與 D1～D5 追蹤 |
 | `docs/scr/index.html` | 手機網頁（自動產生） |
+
+## 同日基準與超額報酬（common/baseline.py）
+
+突破頁面和技術篩選頁的「歷史統計」都會跟同一天的電子股平均比較：
+
+- 基準％＝同一天所有電子股（均量 ≥ 500 張、股價 ≥ 10）之後第 k 天的平均漲跌％
+- 超額％＝訊號的漲跌％ − 基準％；正的才代表贏過大盤
+- 贏基準％＝超額 > 0 的訊號比例
+- t 值＝超額％除以它的誤差（同一天的訊號會一起漲跌，誤差依訊號日分群計算）；|t| < 2 代表差異可能只是運氣
+- `data/baseline.csv`：每天的基準，brk 和 scr 執行時重算
 
 ## 停損／壓力建議（common/levels.py）
 
