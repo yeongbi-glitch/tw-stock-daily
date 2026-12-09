@@ -14,6 +14,15 @@
  .status { background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:12px; margin-top:8px; }
  .status.fail { border-color:#e57373; background:#fdecea; }
  .filters { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+ .facet { display:flex; align-items:center; gap:8px; margin:6px 0; flex-wrap:wrap; }
+ .facet .fl { font-size:12px; color:var(--muted); width:2.6em; flex:0 0 auto; }
+ .fchips { display:flex; gap:6px; flex-wrap:wrap; flex:1 1 auto; }
+ .fchips button { font-size:12px; padding:4px 10px; border:1px solid var(--line); background:#fff; border-radius:14px; color:#1d1d1f; }
+ .fchips button b { font-weight:600; margin-left:4px; color:var(--muted); }
+ .fchips button[aria-pressed="true"] { background:#1d1d1f; color:#fff; border-color:#1d1d1f; }
+ .fchips button[aria-pressed="true"] b { color:#fff; }
+ .fchips button:disabled { opacity:.45; }
+ .total { font-size:13px; margin:8px 2px 4px; }
  .filters select, .filters input { font-size:13px; padding:5px 8px; border:1px solid var(--line); border-radius:8px; background:#fff; }
  .filters input { flex:1 1 120px; }
  .card { display:block; background:#fff; border:1px solid var(--line); border-radius:10px; padding:9px 12px; margin:6px 0;
@@ -64,16 +73,20 @@
  <div class="status" id="status"></div>
  <p class="note">阻力線（連高點）和支撐線（連低點）往右收斂。日線＋週線，範圍是上市櫃電子股（前 20 日均量 ≥ 100 張、股價 ≥ 10）。
  方向以實際突破為準：統計上下降三角也有一半以上是向上突破。點一檔看 K 線圖。</p>
- <div class="filters">
-  <select id="f-tf"><option value="">全部週期</option><option value="1d">日線</option><option value="1w">週線</option></select>
-  <select id="f-status"><option value="">全部狀態</option><option value="forming">收斂中</option>
-   <option value="breakout_up">向上突破</option><option value="breakout_down">向下突破</option></select>
-  <select id="f-type"><option value="">全部類型</option><option value="ascending">上升三角</option>
-   <option value="descending">下降三角</option><option value="symmetrical">對稱三角</option></select>
-  <select id="f-sort"><option value="score">依分數</option><option value="apex">接近頂點</option>
-   <option value="breakout">最新突破</option><option value="code">代號</option></select>
-  <input id="f-q" type="search" placeholder="代號或名稱">
+ <div class="facet"><span class="fl">狀態</span><div class="fchips" data-key="狀態"></div></div>
+ <div class="facet"><span class="fl">類型</span><div class="fchips" data-key="類型"></div></div>
+ <div class="facet"><span class="fl">週期</span><div class="fchips" data-key="週期"></div></div>
+ <div class="facet"><span class="fl">排序</span>
+  <div class="filters" style="margin:0;flex:1 1 auto">
+   <select id="f-sort">
+    <option value="score">分數高到低</option><option value="fit">貼線程度高到低</option>
+    <option value="near">離趨勢線最近</option><option value="breakout">最新突破</option>
+    <option value="apex">最接近頂點</option><option value="high52">最接近 52 週高點</option>
+    <option value="code">代號</option></select>
+   <input id="f-q" type="search" placeholder="代號或名稱">
+  </div>
  </div>
+ <div class="total" id="total"></div>
  <div id="list"></div>
 
  <h2 id="track">突破後追蹤（D1～D5）</h2>
@@ -131,22 +144,60 @@ function summary(r) {
     "。" + close + "距阻力線 " + spct(r["距阻力"]) + "、距支撐線 " + spct(r["距支撐"]) + "。";
 }
 
-function listView() {
-  var tf = $("f-tf").value, st = $("f-status").value, ty = $("f-type").value, q = $("f-q").value.trim(), sort = $("f-sort").value;
-  var rows = (DATA.results || []).filter(function (r) {
-    return (!tf || r["週期"] === tf) && (!st || r["狀態"] === st) && (!ty || r["類型"] === ty) &&
-      (!q || r["代號"].indexOf(q) >= 0 || (r["名稱"] || "").indexOf(q) >= 0);
+// facets: [key in a record, [value, label]...]; "" = 全部
+var FACETS = {
+  "狀態": [["", "全部"], ["forming", "收斂中"], ["breakout_up", "向上突破"], ["breakout_down", "向下突破"]],
+  "類型": [["", "全部"], ["descending", "下降三角"], ["symmetrical", "對稱三角"], ["ascending", "上升三角"]],
+  "週期": [["", "全部"], ["1d", "日線"], ["1w", "週線"]]
+};
+var FILTER = { "狀態": "", "類型": "", "週期": "" };
+
+function matchSearch(r) {
+  var q = $("f-q").value.trim();
+  return !q || r["代號"].indexOf(q) >= 0 || (r["名稱"] || "").indexOf(q) >= 0;
+}
+
+function matches(r, skip) {
+  return Object.keys(FILTER).every(function (k) { return k === skip || !FILTER[k] || r[k] === FILTER[k]; }) && matchSearch(r);
+}
+
+function nearLine(r) {            // distance to the nearer line; breakouts go last
+  if (r["狀態"] !== "forming") return 9;
+  return Math.min(Math.abs(r["距阻力"]), Math.abs(r["距支撐"]));
+}
+
+function facetsView() {
+  var all = DATA.results || [];
+  Array.prototype.forEach.call(document.querySelectorAll(".fchips"), function (box) {
+    var key = box.getAttribute("data-key");
+    var pool = all.filter(function (r) { return matches(r, key); });   // counts follow the other filters
+    box.innerHTML = FACETS[key].map(function (o) {
+      var n = o[0] ? pool.filter(function (r) { return r[key] === o[0]; }).length : pool.length;
+      return '<button type="button" data-key="' + key + '" data-val="' + o[0] + '" aria-pressed="' + (FILTER[key] === o[0]) + '"' +
+        (n === 0 && FILTER[key] !== o[0] ? " disabled" : "") + ">" + o[1] + "<b>" + n + "</b></button>";
+    }).join("");
   });
+}
+
+function listView() {
+  var sort = $("f-sort").value;
+  facetsView();
+  var rows = (DATA.results || []).filter(function (r) { return matches(r, null); });
   rows.sort(function (a, b) {
+    if (sort === "fit") return b["分數拆解"]["貼線程度"] - a["分數拆解"]["貼線程度"] || b["分數"] - a["分數"];
+    if (sort === "near") return nearLine(a) - nearLine(b) || b["分數"] - a["分數"];
     if (sort === "apex") return b["目前收斂進度"] - a["目前收斂進度"];
     if (sort === "breakout") return (b["突破日"] || "").localeCompare(a["突破日"] || "") || b["分數"] - a["分數"];
+    if (sort === "high52") return (b["距52週高"] == null ? -9 : b["距52週高"]) - (a["距52週高"] == null ? -9 : a["距52週高"]);
     if (sort === "code") return a["代號"].localeCompare(b["代號"]);
     return b["分數"] - a["分數"];
   });
+  $("total").textContent = "共 " + rows.length + " 個型態" + (rows.length !== (DATA.results || []).length ? "（全部 " + DATA.results.length + " 個）" : "");
   $("list").innerHTML = rows.length ? rows.map(function (r) {
     var sub = r["狀態"] === "forming"
       ? "收斂 " + pct(r["目前收斂進度"]) + "・距阻力 " + spct(r["距阻力"]) + "・距支撐 " + spct(r["距支撐"])
       : day(r["突破日"]) + " 突破・保守目標 " + px(r["保守目標"]) + "・失效 " + px(r["失效價"]);
+    if (sort === "high52" && r["距52週高"] != null) sub += "・距 52 週高 " + spct(r["距52週高"]);
     return '<a class="card" href="#p=' + esc(r.id) + '"><div class="top"><span class="nm">' + esc(r["代號"]) + " " + esc(r["名稱"]) +
       '</span><span class="chip">' + TF[r["週期"]] + '</span><span class="chip">' + esc(r["類型名稱"]) +
       '</span><span class="chip ' + STATUS_CHIP[r["狀態"]] + '">' + esc(r["狀態名稱"]) + '</span><span class="sc">' +
@@ -278,6 +329,7 @@ function detailView(id) {
     "<dt>型態長度</dt><dd>" + r["型態根數"] + " 根（" + day(r["起點"]) + " 起）</dd>" +
     "<dt>頂點</dt><dd>" + r["頂點"] + (r["頂點在幾根後"] > 0 ? "（約 " + Math.round(r["頂點在幾根後"]) + " 根後）" : "") + "</dd>" +
     "<dt>目前價</dt><dd>" + px(r["目前價"]) + "</dd>" +
+    (r["52週高點"] != null ? "<dt>52 週高點</dt><dd>" + px(r["52週高點"]) + "（" + spct(r["距52週高"]) + "）</dd>" : "") +
     "<dt>目前阻力線價</dt><dd>" + px(r["目前阻力"]) + "（" + spct(r["距阻力"]) + "）</dd>" +
     "<dt>目前支撐線價</dt><dd>" + px(r["目前支撐"]) + "（" + spct(r["距支撐"]) + "）</dd>" +
     "<dt>最後一根 K 線</dt><dd>" + r["最後K線"] + (r["週期"] === "1w" ? "（當週）" : "") + "</dd></dl>" +
@@ -295,8 +347,14 @@ function route() {
   if (m) { detailView(m[1]); window.scrollTo(0, 0); } else { pinsView(); listView(); }
 }
 
-["f-tf", "f-status", "f-type", "f-sort"].forEach(function (id) { $(id).addEventListener("change", listView); });
+$("f-sort").addEventListener("change", listView);
 $("f-q").addEventListener("input", listView);
+document.querySelector("#list-view").addEventListener("click", function (e) {
+  var b = e.target.closest(".fchips button");
+  if (!b) return;
+  FILTER[b.getAttribute("data-key")] = b.getAttribute("data-val");
+  listView();
+});
 window.addEventListener("hashchange", route);
 $("pins").addEventListener("click", function (e) {
   var b = e.target.closest("button[data-tf]");
