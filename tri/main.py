@@ -125,6 +125,8 @@ def to_record(code, name, market, tf, bars, p, cfg):
     # the chart gets empty future bars up to there so the lines stay straight
     x_end = max(last + 1, min(int(math.ceil(p['apex_x'])), last + max(3, int(round(0.4 * width)))))
 
+    high52 = max(b['h'] for b in bars[-(250 if tf == '1d' else 52):])
+
     def iso(x):
         return future_time(bars, tf, x).isoformat()
 
@@ -156,6 +158,7 @@ def to_record(code, name, market, tf, bars, p, cfg):
         '起點寬度%': p['起點寬度%'], '型態根數': p['型態根數'], '突破後根數': p['突破後根數'],
         '目前價': r2(p['目前價']), '目前阻力': r2(p['目前阻力']), '目前支撐': r2(p['目前支撐']),
         '距阻力': p['距阻力'], '距支撐': p['距支撐'],
+        '52週高點': r2(high52), '距52週高': round(p['目前價'] / high52 - 1, 4) if high52 else None,
         '目標方向': p['目標方向'], '目標為預估': p['目標為預估'], '突破價': r2(p['突破價']),
         '目標價': r2(p['目標價']), '保守目標': r2(p['保守目標']), '達標率': p['達標率'],
         '失效價': r2(p['失效價']), '失效說明': p['失效說明'], '高度': r2(p['起點寬度']),
