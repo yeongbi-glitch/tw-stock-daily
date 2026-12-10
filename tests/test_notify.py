@@ -50,6 +50,7 @@ class Base(unittest.TestCase):
             mock.patch.object(notify, 'REV_STOCKS', os.path.join(t, 'stocks.json')),
             mock.patch.object(notify, 'REV_STATUS', os.path.join(t, 'rev_status.json')),
             mock.patch.object(notify, 'TRI_DATA', os.path.join(t, 'tri.json')),
+            mock.patch.object(notify, 'HS_DATA', os.path.join(t, 'hs.json')),
             mock.patch('builtins.print'),
         ]
         for p in self.patches:
@@ -63,6 +64,13 @@ class Base(unittest.TestCase):
         brk_main.save_signals([BRK_TODAY, BRK_ACTIVE], 5)
         brk_main.save_json('status.json', {'行情資料日': DAY, '結果': 'OK: test'})
         scr_main.save_signals([], 5)
+        with open(notify.HS_DATA, 'w', encoding='utf-8') as f:
+            json.dump({'results': [
+                {'代號': '3609', '名稱': '三一東林', '週期名稱': '日線', '狀態': 'confirmed', '突破日': DAY,
+                 '頸線趨勢名稱': '水平', '目前價': 35.6, 'TP1': 39.19, '失效價': 17.45},
+                {'代號': '3054', '名稱': '立萬利', '週期名稱': '日線', '狀態': 'watchlist', '右肩確認日': DAY,
+                 '頸線趨勢名稱': '水平', '目前價': 60.9, 'TP1': 75.77, '失效價': 45.0},
+                {'代號': '6752', '名稱': '叡揚', '週期名稱': '日線', '狀態': 'forming'}]}, f, ensure_ascii=False)
         with open(notify.TRI_DATA, 'w', encoding='utf-8') as f:
             json.dump({'results': [
                 {'代號': '3609', '名稱': '三一東林', '週期名稱': '日線', '類型名稱': '上升三角', '狀態': 'breakout_up',
@@ -88,7 +96,7 @@ class Content(Base):
     def test_order_and_fields(self):
         day, msgs = notify.build_messages(CFG, {'op': True, 'brk': True, 'rev': True})
         self.assertEqual(day, DAY)
-        self.assertEqual(len(msgs), 2)
+        self.assertEqual(len(msgs), 3)
         title, body, _ = msgs[0]
         self.assertEqual(title, '台股盤後 12/07｜偏空 ▼ (-2)｜突破 1')
         order = ['強化方向：偏空 ▼ (-2)', '外資期貨淨部位：-96,978', '高低區間：38,650～39,616',
@@ -96,16 +104,24 @@ class Content(Base):
                  '【電子股突破】1 檔', '3029 零壹 152.00｜停損 151.50(-0.3%)', '【突破追蹤中】1 檔',
                  '12/02 2313 華通 D3 -4.0% 跌破']
         order.append('【技術篩選】突破型 0・回測型 0')      # 推播技術篩選 = true in notify.json
-        order += ['【三角收斂】今天突破 1・收斂中 1', '日 3609 三一東林 上升↑ 36.60｜保守目標 39.82｜失效 25.55']
         positions = [body.index(x) for x in order]
         self.assertEqual(positions, sorted(positions))
         self.assertNotIn('不完整', body)
+        # message 2: chart patterns
+        title2, body2, _ = msgs[1]
+        self.assertEqual(title2, '型態偵測 12/07')
+        order2 = ['【三角收斂】今天突破 1・收斂中 1', '日 3609 三一東林 上升↑ 36.60｜保守目標 39.82｜失效 25.55',
+                  '【頭肩底】今天突破 1・今天確認右肩 1（形成中 1・已確認 1・已突破 1）',
+                  '突破 日 3609 三一東林 頸線水平 35.60｜TP1 39.19｜失效 17.45',
+                  '右肩 日 3054 立萬利 頸線水平 60.90｜TP1 75.77｜失效 45.00']
+        positions = [body2.index(x) for x in order2]
+        self.assertEqual(positions, sorted(positions))
         _, msgs = notify.build_messages({**CFG, '推播技術篩選': False})
         self.assertNotIn('技術篩選', msgs[0][1])
 
     def test_watch_list_order(self):
         _, msgs = notify.build_messages(CFG)
-        title, body, _ = msgs[1]
+        title, body, _ = msgs[2]
         self.assertEqual(title, '月營收選股 12/07：通過 2／4')
         lines = [ln for ln in body.split('\n') if ln[:1].isdigit()]
         self.assertEqual([ln.split()[1] for ln in lines], ['2059', '2330', '3006', '2317'])
@@ -158,8 +174,8 @@ class Daily(Base):
 
     def test_sends_once_when_all_pages_done(self):
         reason, sent = self.run_daily({'op': True, 'brk': True, 'rev': True}, NOW)
-        self.assertEqual(reason, 'sent 2 message(s)')
-        self.assertEqual([m['title'][:4] for m in sent], ['台股盤後', '月營收選'])
+        self.assertEqual(reason, 'sent 3 message(s)')
+        self.assertEqual([m['title'][:4] for m in sent], ['台股盤後', '型態偵測', '月營收選'])
         self.assertEqual(sent[0]['topic'], CFG['ntfy主題'])
         self.assertEqual([a['label'] for a in sent[0]['actions']], ['突破', '技術篩選', '月營收'])
         self.assertEqual(sent[0]['click'], CFG['網頁'])        # tapping opens the 台指期 page
@@ -172,7 +188,7 @@ class Daily(Base):
         self.assertTrue(reason.startswith('waiting'))
         self.assertEqual(sent, [])
         reason, sent = self.run_daily({'op': True, 'brk': True, 'rev': False}, LATE)
-        self.assertEqual(len(sent), 2)
+        self.assertEqual(len(sent), 3)
         self.assertIn('月營收 今天的資料還不完整', sent[0]['message'])
 
     def test_no_trading_day_sends_nothing(self):

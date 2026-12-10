@@ -140,6 +140,7 @@ class Pipeline(unittest.TestCase):
                 mock.patch.object(history, 'DAYS', os.path.join(tmp, 'd.csv')),
                 mock.patch.object(history, 'STOCKS', os.path.join(tmp, 'k.csv')),
                 mock.patch.object(main, 'SIGNALS', os.path.join(tmp, 's.csv')),
+                mock.patch.object(main, 'HS_SIGNALS', os.path.join(tmp, 'hs.csv')),
                 mock.patch.object(main, 'OUT', os.path.join(tmp, 'docs')),
                 mock.patch('builtins.print'),
             ]

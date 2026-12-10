@@ -1,8 +1,9 @@
 """Daily push to the phone through ntfy (https://ntfy.sh).
 
 Message 1  台指期（強化方向、外資期貨淨部位、高低區間、K/D、MA5/10/20、支撐）
-           → 電子股突破（今天的訊號）→ 追蹤中 → 技術篩選 → 三角收斂（今天突破的）
-Message 2+ 月營收選股：全部自選股（太長時自動拆成幾則）
+           → 電子股突破（今天的訊號）→ 追蹤中 → 技術篩選
+Message 2  型態偵測：三角收斂（今天突破的）→ 頭肩底（今天突破、今天確認右肩的）
+Message 3+ 月營收選股：全部自選股（太長時自動拆成幾則）
 
   python -m common.notify          # daily: send once all pages have today's data (or after 最晚推播時間)
   python -m common.notify test     # a short test message
@@ -38,6 +39,7 @@ OP_SIGNALS = os.path.join(ROOT, 'docs', 'op_signals.csv')
 REV_STOCKS = os.path.join(ROOT, 'docs', 'rev', 'stocks.json')
 REV_STATUS = os.path.join(ROOT, 'docs', 'rev', 'status.json')
 TRI_DATA = os.path.join(ROOT, 'docs', 'tri', 'data.json')
+HS_DATA = os.path.join(ROOT, 'docs', 'tri', 'hs.json')
 MAX_BYTES = 3800                 # ntfy limit is 4096 bytes per message
 TIMEOUT_S = 20
 SUPPORT_LOW_DAYS = 20
@@ -199,6 +201,26 @@ def tri_section(cfg, day):
     return lines
 
 
+def hs_section(cfg, day):
+    """頭肩底: today's breakouts and right shoulders confirmed today, then the counts per status."""
+    results = read_json(HS_DATA, {}).get('results', [])
+    broke = [r for r in results if r.get('狀態') == 'confirmed' and r.get('突破日') == day]
+    confirmed = [r for r in results if r.get('狀態') == 'watchlist' and r.get('右肩確認日') == day]
+    count = {k: sum(1 for r in results if r.get('狀態') == k) for k in ('forming', 'watchlist', 'confirmed')}
+    n_max = int(cfg['每段最多檔數'])
+    lines = [f'【頭肩底】今天突破 {len(broke)}・今天確認右肩 {len(confirmed)}'
+             f'（形成中 {count["forming"]}・已確認 {count["watchlist"]}・已突破 {count["confirmed"]}）']
+    for label, rows in (('突破', broke), ('右肩', confirmed)):
+        for r in rows[:n_max]:
+            lines.append(f'{label} {r["週期名稱"][:1]} {r["代號"]} {r.get("名稱") or ""} 頸線{r.get("頸線趨勢名稱") or ""} '
+                         f'{fmt(r.get("目前價"))}｜TP1 {fmt(r.get("TP1"))}｜失效 {fmt(r.get("失效價"))}')
+        if len(rows) > n_max:
+            lines.append(f'…另 {len(rows) - n_max} 檔')
+    if not broke and not confirmed:
+        lines.append('（今天沒有新突破或新確認的右肩）')
+    return lines
+
+
 # ------------------------------------------------------------------ 月營收選股
 PASS_MARKS = ('☑', '☐')
 
@@ -280,8 +302,6 @@ def build_messages(cfg, done=None):
     lines = op_lines + [''] + brk_lines
     if cfg.get('推播技術篩選'):
         lines += [''] + scr_section(cfg, day)
-    if cfg.get('推播三角收斂', True):
-        lines += [''] + tri_section(cfg, day)
     missing = [name for page, name in (('op', '台指期'), ('brk', '突破'), ('rev', '月營收'))
                if done is not None and not done.get(page, True)]
     if missing:
@@ -292,6 +312,17 @@ def build_messages(cfg, done=None):
         body = body[:-50]
     title = f'台股盤後 {short_day(day)}｜{direction or "台指期"}｜突破 {n_brk}'
     messages = [(title, body, ['chart_with_upwards_trend'])]
+    # message 2: chart patterns (三角收斂, 頭肩底), so message 1 never gets cut
+    pattern = []
+    if cfg.get('推播三角收斂', True):
+        pattern += tri_section(cfg, day) + ['']
+    if cfg.get('推播頭肩底', True):
+        pattern += hs_section(cfg, day) + ['']
+    if pattern:
+        body2 = '\n'.join(pattern + ['型態偵測工具，不是投資建議。'])
+        while len(body2.encode('utf-8')) > MAX_BYTES:
+            body2 = body2[:-50]
+        messages.append((f'型態偵測 {short_day(day)}', body2, ['triangular_ruler']))
     messages += [(t, b, ['memo']) for t, b in rev_messages(day)]
     return day, messages
 
