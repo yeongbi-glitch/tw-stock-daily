@@ -27,10 +27,11 @@ def num(v, d=2):
     return '–' if not isnum(v) else f'{v:,.{d}f}'
 
 
-def stats(rows, n):
+def stats(rows, n, up_only=False):
     """Per direction over finished breakouts: count, mean D1..Dn %, % reaching 保守目標 / 失效 first."""
     out = []
-    for direction, label in (('up', '向上突破'), ('down', '向下突破')):
+    directions = (('up', '向上突破'),) if up_only else (('up', '向上突破'), ('down', '向下突破'))
+    for direction, label in directions:
         done = [r for r in rows if r.get('方向') == direction and (r.get('追蹤天數') or 0) >= n]
         if not done:
             out.append(f'<tr><td>{label}</td><td class="num">0</td>' + '<td class="num">–</td>' * (n + 3) + '</tr>')
@@ -57,7 +58,7 @@ def signal_table(rows, n):
             + ''.join(f'<th class="num">D{k}%</th>' for k in range(1, n + 1)) + '<th>先到</th></tr>')
     body = ''
     tf = {'1d': '日', '1w': '週'}
-    kind = {'ascending': '上升', 'descending': '下降', 'symmetrical': '對稱'}
+    kind = {'ascending': '上升', 'descending': '下降', 'symmetrical': '對稱', 'ihs': '頭肩底'}
     for r in rows[:SIGNAL_ROWS_SHOWN]:
         up = r.get('方向') == 'up'
         first = escape(str(r.get('先到') or '·'))
@@ -72,11 +73,14 @@ def signal_table(rows, n):
     return f'<div class="scroll"><table>{head}{body}</table></div>'
 
 
-def render(signal_rows, cfg):
+def render(signal_rows, cfg, hs_rows=None):
     n = cfg['追蹤天數']
+    hs_rows = hs_rows or []
     html = PAGE
     for key, value in (('__LWC__', LWC_URL), ('__STATS__', stats(signal_rows, n)),
                        ('__SIGNALS__', signal_table(signal_rows, n)), ('__N__', str(n)),
+                       ('__HS_STATS__', stats(hs_rows, n, up_only=True)),
+                       ('__HS_SIGNALS__', signal_table(hs_rows, n)),
                        ('__MIN_LOTS__', str(cfg['最低均量_張'])), ('__MIN_PRICE__', f'{cfg["最低股價"]:g}')):
         html = html.replace(key, value)
     return html
@@ -85,7 +89,7 @@ def render(signal_rows, cfg):
 PAGE = r'''<!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>電子股收斂三角</title>
+<title>電子股收斂三角／頭肩底</title>
 <style>
  :root { --up:#c62828; --down:#2e7d32; --line:#e3e3e3; --muted:#6b6b6b; --res:#d84315; --sup:#1565c0; }
  * { box-sizing:border-box; }
@@ -130,7 +134,12 @@ PAGE = r'''<!DOCTYPE html>
  .pin .head b { font-size:15px; flex:1 1 auto; }
  .pin .tfs button { font-size:12px; padding:3px 10px; border:1px solid var(--line); background:#fff; border-radius:12px; }
  .pin .tfs button[aria-pressed="true"] { background:#1d1d1f; color:#fff; border-color:#1d1d1f; }
- .pin .pchart { height:280px; }
+ .pin .pchart { height:200px; }
+ .jump { display:flex; flex-wrap:wrap; gap:6px; align-items:center; background:#fff; border:1px solid var(--line);
+         border-radius:10px; padding:8px 10px; margin:8px 0; font-size:13px; }
+ .jump b { margin-right:4px; }
+ .jump button { font-size:12px; padding:4px 10px; border:1px solid var(--line); background:#fff; border-radius:14px; color:#1d1d1f; }
+ .jump button.go { background:#1d1d1f; color:#fff; border-color:#1d1d1f; margin-left:auto; }
  .pin .psum { font-size:12px; color:#333; margin-top:6px; }
  .legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--muted); margin:6px 2px; }
  .legend i { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:4px; }
@@ -144,19 +153,29 @@ PAGE = r'''<!DOCTYPE html>
  .bar .track { height:8px; background:#eee; border-radius:4px; overflow:hidden; }
  .bar .fill { height:100%; background:#5c6bc0; }
  .back { display:inline-block; margin:6px 0; font-size:13px; }
+ .modes { display:flex; gap:6px; margin:10px 0 4px; }
+ .modes button { flex:1 1 0; font-size:14px; padding:7px 10px; border:1px solid var(--line); background:#fff; border-radius:10px; color:#1d1d1f; }
+ .modes button[aria-pressed="true"] { background:#1d1d1f; color:#fff; border-color:#1d1d1f; font-weight:600; }
+ .chip.wl { background:#e3f2fd; color:#1565c0; }
+ table.checks td.ok { color:var(--down); } table.checks td.ng { color:var(--up); }
+ .prov { color:#b26a00; font-size:11px; }
  [hidden] { display:none !important; }
 </style>
 <script src="__LWC__" crossorigin="anonymous"></script>
 </head><body><main>
 <nav><a href="../">← 台指期籌碼</a><a href="../rev/">月營收選股</a><a href="../brk/">電子股突破</a><a href="../scr/">技術篩選</a><a href="#track">突破追蹤</a></nav>
-<h1>電子股收斂三角</h1>
+<h1>電子股收斂三角／頭肩底</h1>
 <div class="muted" id="updated">讀取中…</div>
+<div class="modes" id="modes"><button type="button" data-mode="tri" aria-pressed="true">三角收斂</button><button type="button" data-mode="hs" aria-pressed="false">頭肩底</button></div>
 
 <section id="list-view">
+ <div class="jump" id="jump"></div>
  <div id="pins"></div>
  <div class="status" id="status"></div>
+ <div id="tri-part">
  <p class="note">阻力線（連高點）和支撐線（連低點）往右收斂。日線＋週線，範圍是上市櫃電子股（前 20 日均量 ≥ __MIN_LOTS__ 張、股價 ≥ __MIN_PRICE__）。
  方向以實際突破為準：統計上下降三角也有一半以上是向上突破。點一檔看 K 線圖。</p>
+ <div id="filters"></div>
  <div class="facet"><span class="fl">狀態</span><div class="fchips" data-key="狀態"></div></div>
  <div class="facet"><span class="fl">類型</span><div class="fchips" data-key="類型"></div></div>
  <div class="facet"><span class="fl">週期</span><div class="fchips" data-key="週期"></div></div>
@@ -178,16 +197,48 @@ PAGE = r'''<!DOCTYPE html>
  __STATS__
  __SIGNALS__
  <p class="note">下載：<a href="signals.csv">signals.csv</a>、<a href="data.json">data.json</a>。型態偵測工具，不是投資建議。</p>
+ </div>
+
+ <div id="hs-part" hidden>
+ <p class="note">頭肩底：左肩（LS）、頸線點（N1）、頭（H）、頸線點（N2）、右肩（RS）五個點，頸線連 N1 和 N2。
+ 日線＋週線，範圍同上。右肩形成中＝N2 之後的最低點暫定為右肩；右肩已確認＝右肩右邊已有幾根 K 線的低點都比它高；已突破＝右肩確認後有 K 線最高價穿過頸線。點一檔看 K 線圖。</p>
+ <div id="hs-filters"></div>
+ <div class="facet"><span class="fl">狀態</span><div class="fchips" data-key="狀態"></div></div>
+ <div class="facet"><span class="fl" style="width:4.2em">頸線斜率</span><div class="fchips" data-key="頸線趨勢"></div></div>
+ <div class="facet"><span class="fl">週期</span><div class="fchips" data-key="週期"></div></div>
+ <div class="facet"><span class="fl">排序</span>
+  <div class="filters" style="margin:0;flex:1 1 auto">
+   <select id="h-sort">
+    <option value="score">分數高到低</option><option value="shape">形狀分高到低</option>
+    <option value="dist">離頸線最近</option><option value="recent">最新訊號</option>
+    <option value="high52">接近 52 週高點</option><option value="name">名稱</option></select>
+   <input id="h-q" type="search" placeholder="代號或名稱">
+  </div>
+ </div>
+ <div class="total" id="h-total"></div>
+ <div id="h-list"></div>
+
+ <h2 id="h-track">頭肩底突破後追蹤（D1～D__N__）</h2>
+ <div class="note">每天偵測到的新突破（已突破）都會記下來。先到＝D1～D__N__ 先碰到 TP1（看當日最高價）還是失效價＝頭部低點（看收盤）。</div>
+ __HS_STATS__
+ __HS_SIGNALS__
+ <p class="note">下載：<a href="hs_signals.csv">hs_signals.csv</a>、<a href="hs.json">hs.json</a>。型態偵測工具，不是投資建議。</p>
+ </div>
 </section>
 
 <section id="detail-view" hidden>
  <a class="back" href="#">← 回清單</a>
  <h2 id="d-title" style="margin-top:4px"></h2>
  <div id="chart"></div>
- <div class="legend">
+ <div class="legend" id="legend-tri">
   <span><i style="background:var(--res)"></i>阻力線</span><span><i style="background:var(--sup)"></i>支撐線</span>
   <span>● 觸碰點</span><span><i class="dash" style="border-color:#ef6c00"></i>保守目標</span>
   <span><i class="dash" style="border-color:#c62828"></i>目標價</span><span><i class="dash" style="border-color:#616161"></i>失效價</span>
+ </div>
+ <div class="legend" id="legend-hs" hidden>
+  <span><i style="background:#6a1b9a"></i>頸線</span><span>LS 左肩・N1/N2 頸線點・H 頭・RS 右肩</span>
+  <span><i class="dash" style="border-color:#ef6c00"></i>TP1</span><span><i class="dash" style="border-color:#c62828"></i>TP2</span>
+  <span><i class="dash" style="border-color:#616161"></i>失效價（頭部低點）</span>
  </div>
  <p class="summary" id="d-summary"></p>
  <div id="d-body"></div>
@@ -195,7 +246,7 @@ PAGE = r'''<!DOCTYPE html>
 </main>
 <script>
 "use strict";
-var DATA = null, charts = [], pinTf = {};
+var DATA = null, HS = { results: [] }, MODE = "tri", charts = [], pinTf = {};
 var TF = { "1d": "日線", "1w": "週線" };
 var STATUS_CHIP = { forming: "fm", breakout_up: "bu", breakout_down: "bd", trend: "" };
 var PARTS = [["觸碰次數", 20], ["貼線程度", 15], ["收斂程度", 20], ["型態填滿", 15], ["突破／接近突破", 20], ["類型明確", 10]];
@@ -252,7 +303,7 @@ function nearLine(r) {            // distance to the nearer line; breakouts go l
 
 function facetsView() {
   var all = DATA.results || [];
-  Array.prototype.forEach.call(document.querySelectorAll(".fchips"), function (box) {
+  Array.prototype.forEach.call(document.querySelectorAll("#tri-part .fchips"), function (box) {
     var key = box.getAttribute("data-key");
     var pool = all.filter(function (r) { return matches(r, key); });   // counts follow the other filters
     box.innerHTML = FACETS[key].map(function (o) {
@@ -263,8 +314,20 @@ function facetsView() {
   });
 }
 
+function jumpView() {             // a short bar above the pinned charts: counts + jump to the filters
+  if (MODE === "hs") { hsJumpView(); return; }
+  var all = DATA.results || [];
+  var n = function (k) { return all.filter(function (r) { return r["狀態"] === k; }).length; };
+  $("jump").innerHTML = "<b>個股三角 " + all.length + " 個</b>" +
+    '<button type="button" data-jump="forming">收斂中 ' + n("forming") + "</button>" +
+    '<button type="button" data-jump="breakout_up">向上突破 ' + n("breakout_up") + "</button>" +
+    '<button type="button" data-jump="breakout_down">向下突破 ' + n("breakout_down") + "</button>" +
+    '<button type="button" class="go" data-jump="">篩選 ↓</button>';
+}
+
 function listView() {
   var sort = $("f-sort").value;
+  jumpView();
   facetsView();
   var rows = (DATA.results || []).filter(function (r) { return matches(r, null); });
   rows.sort(function (a, b) {
@@ -424,16 +487,243 @@ function detailView(id) {
 }
 
 function route() {
-  var m = /^#p=([0-9A-Za-z]+-1[dw])$/.exec(location.hash);   // stocks, TAIEX, TX
-  $("list-view").hidden = !!m;
-  $("detail-view").hidden = !m;
+  var m = /^#p=([0-9A-Za-z]+-1[dw])$/.exec(location.hash);   // triangle: stocks, TAIEX, TX
+  var h = /^#h=([0-9A-Za-z]+-1[dw])$/.exec(location.hash);   // 頭肩底
+  $("list-view").hidden = !!(m || h);
+  $("detail-view").hidden = !(m || h);
+  $("legend-tri").hidden = !m;
+  $("legend-hs").hidden = !h;
+  $("modes").hidden = !!(m || h);
   clearCharts();
-  if (m) { detailView(m[1]); window.scrollTo(0, 0); } else { pinsView(); listView(); }
+  if (m) { detailView(m[1]); window.scrollTo(0, 0); }
+  else if (h) { MODE = "hs"; hsDetailView(h[1]); window.scrollTo(0, 0); }
+  else { pinsView(); showMode(); }
+}
+
+function showMode() {
+  Array.prototype.forEach.call(document.querySelectorAll("#modes button"), function (b) {
+    b.setAttribute("aria-pressed", String(b.getAttribute("data-mode") === MODE));
+  });
+  $("tri-part").hidden = MODE !== "tri";
+  $("hs-part").hidden = MODE !== "hs";
+  if (MODE === "hs") hsListView(); else listView();
+}
+
+function setMode(m) {
+  MODE = m === "hs" ? "hs" : "tri";
+  try { localStorage.setItem("tri-mode", MODE); } catch (e) { /* storage unavailable: keep in memory */ }
+  showMode();
+}
+
+/* ------------------------------------------------------------------ 頭肩底 */
+var HS_STATUS_CHIP = { forming: "fm", watchlist: "wl", confirmed: "bu" };
+var HS_FACETS = {
+  "狀態": [["", "全部"], ["forming", "右肩形成中"], ["watchlist", "右肩已確認"], ["confirmed", "已突破"]],
+  "頸線趨勢": [["", "全部"], ["down", "下降"], ["flat", "水平"], ["up", "上升"]],
+  "週期": [["", "全部"], ["1d", "日線"], ["1w", "週線"]]
+};
+var HS_FILTER = { "狀態": "", "頸線趨勢": "", "週期": "" };
+var HS_PARTS = [["左右肩對稱", 30], ["頭部深度", 25], ["頸線平緩", 25], ["突破／接近頸線", 20]];
+var HS_POINT_NAME = { LS: "左肩", N1: "頸線點", H: "頭", N2: "頸線點", RS: "右肩" };
+
+function hsMatches(r, skip) {
+  var q = $("h-q").value.trim();
+  return Object.keys(HS_FILTER).every(function (k) { return k === skip || !HS_FILTER[k] || r[k] === HS_FILTER[k]; }) &&
+    (!q || r["代號"].indexOf(q) >= 0 || (r["名稱"] || "").indexOf(q) >= 0);
+}
+
+function hsJumpView() {
+  var all = HS.results || [];
+  var n = function (k) { return all.filter(function (r) { return r["狀態"] === k; }).length; };
+  $("jump").innerHTML = "<b>頭肩底 " + all.length + " 個</b>" +
+    '<button type="button" data-hjump="forming">右肩形成中 ' + n("forming") + "</button>" +
+    '<button type="button" data-hjump="watchlist">右肩已確認 ' + n("watchlist") + "</button>" +
+    '<button type="button" data-hjump="confirmed">已突破 ' + n("confirmed") + "</button>" +
+    '<button type="button" class="go" data-hjump="">篩選 ↓</button>';
+}
+
+function hsFacetsView() {
+  var all = HS.results || [];
+  Array.prototype.forEach.call(document.querySelectorAll("#hs-part .fchips"), function (box) {
+    var key = box.getAttribute("data-key");
+    var pool = all.filter(function (r) { return hsMatches(r, key); });
+    box.innerHTML = HS_FACETS[key].map(function (o) {
+      var n = o[0] ? pool.filter(function (r) { return r[key] === o[0]; }).length : pool.length;
+      return '<button type="button" data-key="' + key + '" data-val="' + o[0] + '" aria-pressed="' + (HS_FILTER[key] === o[0]) + '"' +
+        (n === 0 && HS_FILTER[key] !== o[0] ? " disabled" : "") + ">" + o[1] + "<b>" + n + "</b></button>";
+    }).join("");
+  });
+}
+
+function neckSide(r) {
+  var d = r["距頸線"];
+  if (d == null) return "–";
+  return d > 0 ? "高於頸線 " + pct(d, 1) : (d < 0 ? "低於頸線 " + pct(-d, 1) : "正好在頸線上");
+}
+
+var HS_SORTS = {
+  score: function (a, b) { return b["分數"] - a["分數"]; },
+  shape: function (a, b) { return (b["形狀分"] - a["形狀分"]) || (b["分數"] - a["分數"]); },
+  dist: function (a, b) { return (Math.abs(a["距頸線"]) - Math.abs(b["距頸線"])) || (b["分數"] - a["分數"]); },
+  recent: function (a, b) { return (b["訊號日"] || "").localeCompare(a["訊號日"] || "") || (b["分數"] - a["分數"]); },
+  high52: function (a, b) {
+    var x = a["為52週高"] == null ? -1 : a["為52週高"], y = b["為52週高"] == null ? -1 : b["為52週高"];
+    return (y - x) || (b["分數"] - a["分數"]);
+  },
+  name: function (a, b) { return a["代號"].localeCompare(b["代號"]); }
+};
+
+function hsListView() {
+  jumpView();
+  hsFacetsView();
+  var all = HS.results || [];
+  var rows = all.filter(function (r) { return hsMatches(r, null); }).sort(HS_SORTS[$("h-sort").value] || HS_SORTS.score);
+  $("h-total").textContent = "共 " + rows.length + " 個型態" + (rows.length !== all.length ? "（全部 " + all.length + " 個）" : "");
+  $("h-list").innerHTML = rows.length ? rows.map(function (r) {
+    var sub = "收盤 " + px(r["目前價"]) + "・" + neckSide(r) + "・TP1 " + px(r["TP1"]) + "・失效 " + px(r["失效價"]);
+    if ($("h-sort").value === "high52" && r["為52週高"] != null) sub += "・為 52 週高點的 " + pct(r["為52週高"]);
+    return '<a class="card" href="#h=' + esc(r.id) + '"><div class="top"><span class="nm">' + esc(r["代號"]) + " " + esc(r["名稱"]) +
+      '</span><span class="chip">' + TF[r["週期"]] + '</span><span class="chip">頸線' + esc(r["頸線趨勢名稱"]) +
+      '</span><span class="chip ' + HS_STATUS_CHIP[r["狀態"]] + '">' + esc(r["狀態名稱"]) + '</span><span class="sc">' +
+      r["分數"].toFixed(1) + '</span></div><div class="sub">' + sub + "</div></a>";
+  }).join("") : '<p class="note">沒有符合條件的型態。</p>';
+}
+
+function hsSummary(r) {
+  var close = "最新收盤 " + px(r["目前價"]) + "，" + neckSide(r) + "。";
+  if (r["狀態"] === "confirmed") {
+    return day(r["突破日"]) + " 那根 K 線最高價（含影線）穿過頸線，到現在過了 " + r["突破後根數"] + " 根。" + close;
+  }
+  if (r["狀態"] === "forming") {
+    return "右肩形成中：N2 之後的最低點（" + day(r["點日期"]["RS"]) + "）暫定為右肩，會隨新 K 線變動。" + close;
+  }
+  return "右肩在 " + day(r["點日期"]["RS"]) + " 成形，" + day(r["右肩確認日"]) + " 確認；之後 " + r["右肩後根數"] +
+    " 根 K 線還沒有突破頸線。" + close;
+}
+
+function drawHs(el, r) {
+  el.innerHTML = "";
+  if (!window.LightweightCharts) { el.innerHTML = '<p class="note" style="padding:12px">圖表元件載入失敗，請重新整理。</p>'; return; }
+  var LC = window.LightweightCharts;
+  var chart = LC.createChart(el, {
+    autoSize: true,
+    layout: { background: { color: "#ffffff" }, textColor: "#333", fontSize: 11 },
+    grid: { vertLines: { color: "#f2f2f2" }, horzLines: { color: "#f2f2f2" } },
+    rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false, rightOffset: 2 },
+    localization: { locale: "zh-TW" }
+  });
+  charts.push(chart);
+  var candles = chart.addSeries(LC.CandlestickSeries, {
+    upColor: "#c62828", downColor: "#2e7d32", borderVisible: false, wickUpColor: "#c62828", wickDownColor: "#2e7d32",
+    priceLineVisible: false, lastValueVisible: true,
+    priceFormat: r["目前價"] >= 1000 ? { type: "price", precision: 0, minMove: 1 } : { type: "price", precision: 2, minMove: 0.01 }
+  });
+  var data = r.bars.map(function (b) { return { time: b[0], open: b[1], high: b[2], low: b[3], close: b[4] }; });
+  r["未來K線"].forEach(function (t) { data.push({ time: t }); });
+  candles.setData(data);
+  var vol = chart.addSeries(LC.HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "vol",
+    priceLineVisible: false, lastValueVisible: false });
+  chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+  vol.setData(r.bars.map(function (b) { return { time: b[0], value: b[5], color: b[4] >= b[1] ? "rgba(198,40,40,.35)" : "rgba(46,125,50,.35)" }; }));
+  var neck = chart.addSeries(LC.LineSeries, { color: "#6a1b9a", lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+    crosshairMarkerVisible: false, pointMarkersVisible: false });
+  neck.setData(r["頸線"].map(function (p) { return { time: p[0], value: p[1] }; }));
+  var skel = chart.addSeries(LC.LineSeries, { color: "rgba(106,27,154,.35)", lineWidth: 1, lineStyle: 2, priceLineVisible: false,
+    lastValueVisible: false, crosshairMarkerVisible: false, pointMarkersVisible: false });
+  skel.setData(["LS", "N1", "H", "N2", "RS"].map(function (k) { return { time: r["點"][k][0], value: r["點"][k][1] }; }));
+  var marks = ["LS", "N1", "H", "N2", "RS"].map(function (k) {
+    var low = k !== "N1" && k !== "N2";
+    var text = k === "RS" && r["暫定右肩"] ? "RS?" : k;
+    return { time: r["點"][k][0], position: low ? "belowBar" : "aboveBar", shape: "circle", size: 0.8,
+      color: k === "H" ? "#c62828" : "#6a1b9a", text: text };
+  });
+  if (r["突破"]) marks.push({ time: r["突破"][0], position: "belowBar", shape: "arrowUp", color: "#c62828", text: "突破" });
+  marks.sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
+  LC.createSeriesMarkers(candles, marks);
+  candles.createPriceLine({ price: r["TP1"], color: "#ef6c00", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "TP1" });
+  candles.createPriceLine({ price: r["TP2"], color: "#c62828", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "TP2" });
+  candles.createPriceLine({ price: r["失效價"], color: "#616161", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "失效" });
+  chart.timeScale().fitContent();
+}
+
+function hsDetailView(id) {
+  var r = (HS.results || []).filter(function (x) { return x.id === id; })[0];
+  if (!r) { location.hash = ""; return; }
+  var est = r["突破"] ? "" : "（預估）";
+  var tv = (r["市場"] === "TPEX" ? "TPEX:" : "TWSE:") + r["代號"];
+  $("d-title").innerHTML = esc(r["代號"] + " " + r["名稱"]) + ' <span class="chip">' + TF[r["週期"]] + '</span> <span class="chip">頸線' +
+    esc(r["頸線趨勢名稱"]) + '</span> <span class="chip ' + HS_STATUS_CHIP[r["狀態"]] + '">' + esc(r["狀態名稱"]) + "</span> " +
+    '<span style="font-size:13px">分數 ' + r["分數"].toFixed(1) + '</span> <a style="font-size:12px" target="_blank" rel="noopener" ' +
+    'href="https://www.tradingview.com/chart/?symbol=' + encodeURIComponent(tv) + '">TradingView ↗</a>';
+  $("d-summary").textContent = hsSummary(r);
+  var checks = r["形狀驗證"].map(function (c) {
+    var v = c.value == null ? "—" : (c.value * 100).toFixed(1) + "%";
+    var res = c.value == null ? "不適用" : (c.pass ? "通過" : "未通過");
+    return "<tr><td>" + c.id + "</td><td style='white-space:normal'>" + esc(c.text) + '</td><td class="num">' + v +
+      '</td><td class="num">' + (c.limit * 100).toFixed(1) + '%</td><td class="' + (c.pass ? "ok" : "ng") + '">' + res + "</td></tr>";
+  }).join("");
+  var points = ["LS", "N1", "H", "N2", "RS"].map(function (k) {
+    var prov = k === "RS" && r["暫定右肩"];
+    return "<tr><td>" + k + (prov ? ' <span class="prov">暫定</span>' : "") + "</td><td>" + HS_POINT_NAME[k] + "</td><td>" +
+      r["點日期"][k] + '</td><td class="num">' + px(r["點"][k][1]) + "</td></tr>";
+  }).join("");
+  $("d-body").innerHTML =
+    "<h3>形狀驗證　<span style='font-weight:400;font-size:12px'>形狀分 " + r["形狀分"].toFixed(1) + " / 100</span></h3>" +
+    '<div class="scroll"><table class="checks"><tr><th>項目</th><th>條件</th><th class="num">數值</th><th class="num">門檻</th><th>結果</th></tr>' +
+    checks + "</table></div>" +
+    '<p class="note">數值和門檻都是「頭高」的比例（頭高＝頭部低點到頸線的距離，對數價）；V3a、V4 例外，V3a 是收盤高出頸線的幅度，V4 是形狀距離。' +
+    "全部通過才會列在清單上。形狀分表示 V1、V2 離門檻多遠：0 是剛好卡在門檻，越高形狀越乾淨。</p>" +
+    "<h3>分數拆解</h3><div class='bars'>" + HS_PARTS.map(function (p) { return scoreBar(p[0], r["分數拆解"][p[0]], p[1]); }).join("") + "</div>" +
+    "<h3>目標與失效</h3><dl class='facts'>" +
+    "<dt>" + (r["突破"] ? "突破價（突破那根的頸線價）" : "預估突破價（目前頸線）") + "</dt><dd>" + px(r["突破價"]) + "</dd>" +
+    "<dt>TP1</dt><dd>" + px(r["TP1"]) + "</dd>" +
+    "<dt>TP2" + est + "</dt><dd>" + px(r["TP2"]) + "</dd>" +
+    "<dt>失效價（頭部低點）</dt><dd>" + px(r["失效價"]) + "</dd></dl>" +
+    '<p class="note">TP1＝以頭部低點為 0、頸線中點為 1 的對數斐波那契 ' + r["TP1斐波那契"] + "；TP2＝突破價 ×（1＋頭到頸線漲幅）。" +
+    (r["突破"] ? "" : "還沒突破，TP2 的突破價先用目前頸線價，會隨頸線移動。") + "收盤跌破失效價，型態就不成立。</p>" +
+    "<h3>量測</h3><dl class='facts'>" +
+    "<dt>左肩跌幅</dt><dd>" + pct(r["左肩跌幅"], 1) + "</dd>" +
+    "<dt>右肩跌幅" + (r["暫定右肩"] ? "（暫定）" : "") + "</dt><dd>" + pct(r["右肩跌幅"], 1) + "</dd>" +
+    "<dt>頭到頸線漲幅</dt><dd>" + pct(r["頭到頸線漲幅"], 1) + "</dd>" +
+    "<dt>頸線斜率（N1→N2）</dt><dd>" + spct(r["頸線斜率"]) + "（" + esc(r["頸線趨勢名稱"]) + "）</dd>" +
+    "<dt>目前價</dt><dd>" + px(r["目前價"]) + "</dd>" +
+    (r["52週位置"] != null ? "<dt>52 週區間位置</dt><dd>" + pct(r["52週位置"]) + "（為 52 週高點的 " + pct(r["為52週高"]) + "）</dd>" : "") +
+    "<dt>目前頸線價</dt><dd>" + px(r["目前頸線"]) + "（" + neckSide(r) + "）</dd>" +
+    "<dt>突破量比</dt><dd>" + (r["突破量比"] == null ? (r["突破"] ? "—" : "未突破") : r["突破量比"].toFixed(2) + " 倍") + "</dd>" +
+    "<dt>最後一根 K 線</dt><dd>" + r["最後K線"] + (r["週期"] === "1w" ? "（當週）" : "") + "</dd></dl>" +
+    '<p class="note">52 週區間位置：0% 在一年最低、100% 在一年最高（用收盤價）。</p>' +
+    "<h3>五個點</h3><div class='scroll'><table><tr><th>點</th><th></th><th>K 線</th><th class='num'>價格</th></tr>" + points + "</table></div>";
+  drawHs($("chart"), r);
 }
 
 $("f-sort").addEventListener("change", listView);
 $("f-q").addEventListener("input", listView);
+$("modes").addEventListener("click", function (e) {
+  var b = e.target.closest("button[data-mode]");
+  if (!b) return;
+  setMode(b.getAttribute("data-mode"));
+});
+$("h-sort").addEventListener("change", hsListView);
+$("h-q").addEventListener("input", hsListView);
 document.querySelector("#list-view").addEventListener("click", function (e) {
+  var hj = e.target.closest("button[data-hjump]");
+  if (hj) {
+    var hv = hj.getAttribute("data-hjump");
+    if (hv) HS_FILTER["狀態"] = hv;
+    hsListView();
+    $("hs-filters").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  var hb = e.target.closest("#hs-part .fchips button");
+  if (hb) { HS_FILTER[hb.getAttribute("data-key")] = hb.getAttribute("data-val"); hsListView(); return; }
+  var j = e.target.closest("button[data-jump]");
+  if (j) {                        // set the status filter (or keep it) and scroll to the filters
+    var v = j.getAttribute("data-jump");
+    if (v) FILTER["狀態"] = v;
+    listView();
+    $("filters").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
   var b = e.target.closest(".fchips button");
   if (!b) return;
   FILTER[b.getAttribute("data-key")] = b.getAttribute("data-val");
@@ -448,8 +738,15 @@ $("pins").addEventListener("click", function (e) {
   pinsView();
 });
 
-fetch("data.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (d) {
+try { MODE = localStorage.getItem("tri-mode") === "hs" ? "hs" : "tri"; } catch (e) { MODE = "tri"; }
+Promise.all([
+  fetch("data.json", { cache: "no-cache" }).then(function (r) { return r.json(); }),
+  fetch("hs.json", { cache: "no-cache" }).then(function (r) { return r.ok ? r.json() : { results: [] }; })
+    .catch(function () { return { results: [] }; })
+]).then(function (both) {
+  var d = both[0];
   DATA = d;
+  HS = both[1] || { results: [] };
   var st = d.status || {};
   $("updated").textContent = "行情資料日 " + (st["行情資料日"] || "–") + "・頁面更新 " + (st["上次執行"] || "–") + "（台灣時間）";
   var box = $("status");

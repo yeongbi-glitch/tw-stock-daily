@@ -22,12 +22,14 @@ from idx import main as idx_main
 from rev.net import log
 
 from . import detect as dt
+from . import hs
 from . import report
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
 OUT = os.path.join(ROOT, 'docs', 'tri')
 CONFIG = os.path.join(os.path.dirname(__file__), 'config.json')
 SIGNALS = os.path.join(ROOT, 'data', 'tri_signals.csv')
+HS_SIGNALS = os.path.join(ROOT, 'data', 'hs_signals.csv')
 TW = timezone(timedelta(hours=8))
 TF_LABEL = {'1d': '日線', '1w': '週線'}
 
@@ -60,11 +62,12 @@ def track_columns(n):
     return ['追蹤天數'] + [f'D{k}%' for k in range(1, n + 1)] + ['先到']
 
 
-def load_signals():
+def load_signals(path=None):
+    path = path or SIGNALS
     rows = []
-    if not os.path.exists(SIGNALS):
+    if not os.path.exists(path):
         return rows
-    with open(SIGNALS, encoding='utf-8-sig', newline='') as f:
+    with open(path, encoding='utf-8-sig', newline='') as f:
         for r in csv.DictReader(f):
             row = {}
             for k, v in r.items():
@@ -78,9 +81,9 @@ def load_signals():
     return rows
 
 
-def save_signals(rows, n):
+def save_signals(rows, n, path=None, page_copy='signals.csv'):
     cols = SIGNAL_COLUMNS + track_columns(n)
-    for path in (SIGNALS, os.path.join(OUT, 'signals.csv')):
+    for path in (path or SIGNALS, os.path.join(OUT, page_copy)):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, 'w', encoding='utf-8-sig', newline='') as f:
             w = csv.writer(f)
@@ -268,8 +271,103 @@ def log_breakouts(records, old_rows):
     return new
 
 
+HS_CHECK_TEXT = {
+    'V1': '五個點之間沒有藏著更大的波段：每一段走勢中途的反向波動都小於頭高的這個比例',
+    'V2': '走勢貼近五點連成的骨架：收盤離骨架的平均距離小於頭高的這個比例',
+    'V3a': '左頸線點到右肩之間沒有收盤站上頸線（頸線是乾淨的壓力）',
+    'V3b': '還沒漲過頭：最新收盤高出頸線的幅度小於頭高的這個比例',
+    'V3c': '突破後沒有跌回頸線下太多（只看已突破的）',
+    'V4': '整體形狀和標準頭肩底的距離（振幅占 80%、時間占 20%，越小越像）',
+}
+
+
+def hs_record(code, name, market, tf, bars, p, cfg):
+    """JSON-ready 頭肩底 for the page: chart bars, five points, neckline and every number shown."""
+    hc = cfg['頭肩底']
+    pt = p['點']
+    last = p['last']
+    lo = max(0, pt['LS'] - cfg['圖表前後根數'])
+    x_end = last + int(cfg['趨勢線_延伸根數'][tf])
+    n1, y1, n2, y2 = p['頸線']
+    slope = (math.log(y2) - math.log(y1)) / (n2 - n1)
+
+    def neck(x):
+        return math.exp(math.log(y1) + slope * (x - n1))
+
+    def iso(x):
+        return future_time(bars, tf, x).isoformat()
+
+    def date_of(i):
+        b = bars[i]
+        return (b.get('last_day') or b['t']).isoformat()
+
+    span = 250 if tf == '1d' else 52
+    closes = [b['c'] for b in bars[-span:]]
+    hi52, lo52 = max(closes), min(closes)
+    b_idx = p['breakout']
+    vol_ratio = None
+    if b_idx is not None and b_idx >= 20:
+        avg = sum(b['v'] for b in bars[b_idx - 20:b_idx]) / 20
+        vol_ratio = round(bars[b_idx]['v'] / avg, 2) if avg else None
+    confirm = p['confirm_at']
+    if p['狀態'] == hs.CONFIRMED:
+        signal = date_of(b_idx)
+    elif confirm is not None and confirm <= last:
+        signal = date_of(confirm)
+    else:
+        signal = date_of(pt['RS'])
+    checks = [{'id': k, 'value': v, 'limit': lim, 'pass': v is None or v <= lim, 'text': HS_CHECK_TEXT[k]}
+              for k, v, lim in p['形狀驗證']]
+    return {
+        'id': f'{code}-{tf}', '代號': code, '名稱': name, '市場': market, '週期': tf, '週期名稱': TF_LABEL[tf],
+        '狀態': p['狀態'], '狀態名稱': hs.STATUS_LABEL[p['狀態']], '暫定右肩': p['暫定右肩'],
+        '分數': p['分數'], '分數拆解': p['分數拆解'], '形狀分': p['形狀分'], '形狀驗證': checks,
+        '頸線趨勢': p['頸線趨勢'], '頸線趨勢名稱': hs.NECK_LABEL[p['頸線趨勢']], '頸線斜率': p['頸線斜率'],
+        '點': {k: [bars[i]['t'].isoformat(), r2(p['價'][k])] for k, i in pt.items()},
+        '點日期': {k: date_of(i) for k, i in pt.items()},
+        '頸線': [[iso(x), r2(neck(x))] for x in sorted({n1, n2, last, x_end})],
+        '未來K線': [iso(x) for x in range(last + 1, x_end + 1)],
+        'bars': [[b['t'].isoformat(), r2(b['o']), r2(b['h']), r2(b['l']), r2(b['c']), int(b['v'])] for b in bars[lo:]],
+        '突破': None if b_idx is None else [bars[b_idx]['t'].isoformat(), r2(bars[b_idx]['c'])],
+        '突破日': None if b_idx is None else date_of(b_idx),
+        '右肩確認日': None if confirm is None or confirm > last else date_of(confirm),
+        '訊號日': signal, '突破後根數': p['突破後根數'], '右肩後根數': p['右肩後根數'],
+        '突破價': r2(p['突破價']), 'TP1': r2(p['TP1']), 'TP2': r2(p['TP2']), '失效價': r2(p['失效價']),
+        '目前價': r2(p['目前價']), '目前頸線': r2(p['目前頸線']), '距頸線': p['距頸線'],
+        '左肩跌幅': p['左肩跌幅'], '右肩跌幅': p['右肩跌幅'], '頭到頸線漲幅': p['頭到頸線漲幅'],
+        '52週位置': round((p['目前價'] - lo52) / (hi52 - lo52), 4) if hi52 > lo52 else None,
+        '為52週高': round(p['目前價'] / hi52, 4) if hi52 else None,
+        '突破量比': vol_ratio, '最後K線': date_of(last), 'TP1斐波那契': hc['TP1斐波那契'],
+    }
+
+
+def log_hs_breakouts(records, old_rows):
+    """New 頭肩底 breakouts as signal rows (target = TP1, invalidation = 頭部低點)."""
+    seen = {(r['代號'], r['週期'], r['型態起點']) for r in old_rows}
+    new = []
+    for rec in records:
+        start = rec['點']['LS'][0]
+        if rec['狀態'] != hs.CONFIRMED or (rec['代號'], rec['週期'], start) in seen:
+            continue
+        new.append({'日期': rec['突破日'], '代號': rec['代號'], '名稱': rec['名稱'], '週期': rec['週期'],
+                    '類型': 'ihs', '方向': 'up', '型態起點': start, '收盤': rec['突破'][1],
+                    '突破價': rec['突破價'], '保守目標': rec['TP1'], '目標價': rec['TP2'],
+                    '失效價': rec['失效價'], '分數': rec['分數']})
+    return new
+
+
+def follow(rows, hist, n):
+    for r in rows:
+        if (r.get('追蹤天數') or 0) < n or r.get('先到') is None:
+            series = hist.series(r['代號'])
+            if series:
+                r.update(follow_up(series, r, n))
+    rows.sort(key=lambda r: (r['日期'], r.get('分數') or 0), reverse=True)
+
+
 def scan(hist, stocks, cfg):
-    records = []
+    """(triangles, 頭肩底) records, best score first."""
+    records, hs_records = [], []
     for code, (name, market) in stocks.items():
         series = hist.series(code)
         if len(series) < 40:
@@ -283,8 +381,12 @@ def scan(hist, stocks, cfg):
             p = dt.detect(bars, cfg, tf)
             if p is not None:
                 records.append(to_record(code, name, market, tf, bars, p, cfg))
+            q = hs.detect(bars, cfg['頭肩底'], tf)
+            if q is not None:
+                hs_records.append(hs_record(code, name, market, tf, bars, q, cfg))
     records.sort(key=lambda r: r['分數'], reverse=True)
-    return records
+    hs_records.sort(key=lambda r: r['分數'], reverse=True)
+    return records, hs_records
 
 
 def update():
@@ -303,33 +405,35 @@ def update():
         build()
         return 0
 
-    records = scan(hist, stocks, cfg)
+    records, hs_records = scan(hist, stocks, cfg)
     rows = load_signals()
     rows += log_breakouts(records, rows)
-    for r in rows:
-        if (r.get('追蹤天數') or 0) < n or r.get('先到') is None:
-            series = hist.series(r['代號'])
-            if series:
-                r.update(follow_up(series, r, n))
-    rows.sort(key=lambda r: (r['日期'], r.get('分數') or 0), reverse=True)
+    follow(rows, hist, n)
     save_signals(rows, n)
+    hs_rows = load_signals(HS_SIGNALS)
+    hs_rows += log_hs_breakouts(hs_records, hs_rows)
+    follow(hs_rows, hist, n)
+    save_signals(hs_rows, n, HS_SIGNALS, 'hs_signals.csv')
 
     last = trade_days[-1].isoformat()
     count = {k: sum(1 for r in records if r['狀態'] == k) for k in (dt.FORMING, dt.BREAKOUT_UP, dt.BREAKOUT_DOWN)}
     status.update({'行情資料日': last, '歷史交易日數': len(trade_days), '上次成功': status['上次執行'],
                    '結果': (f'OK: {last} 三角 {len(records)} 個（收斂中 {count[dt.FORMING]}、向上突破 '
-                            f'{count[dt.BREAKOUT_UP]}、向下突破 {count[dt.BREAKOUT_DOWN]}）')})
+                            f'{count[dt.BREAKOUT_UP]}、向下突破 {count[dt.BREAKOUT_DOWN]}）；頭肩底 {len(hs_records)} 個（'
+                            + '、'.join(f'{hs.STATUS_LABEL[k]} {sum(1 for r in hs_records if r["狀態"] == k)}'
+                                        for k in (hs.FORMING, hs.WATCHLIST, hs.CONFIRMED)) + '）')})
     log('INFO', status['結果'])
     pins = pinned(cfg)
     save_json('data.json', {'status': status, 'config': {k: cfg[k] for k in ('最低均量_張', '最低股價', '追蹤天數')},
                             'pinned': pins, 'results': records})
+    save_json('hs.json', {'status': status, 'results': hs_records})
     build()
     return 0
 
 
 def build():
     cfg = load_config()
-    html = report.render(load_signals(), cfg)
+    html = report.render(load_signals(), cfg, load_signals(HS_SIGNALS))
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, 'index.html'), 'w', encoding='utf-8') as f:
         f.write(html)
