@@ -130,7 +130,12 @@ PAGE = r'''<!DOCTYPE html>
  .pin .head b { font-size:15px; flex:1 1 auto; }
  .pin .tfs button { font-size:12px; padding:3px 10px; border:1px solid var(--line); background:#fff; border-radius:12px; }
  .pin .tfs button[aria-pressed="true"] { background:#1d1d1f; color:#fff; border-color:#1d1d1f; }
- .pin .pchart { height:280px; }
+ .pin .pchart { height:200px; }
+ .jump { display:flex; flex-wrap:wrap; gap:6px; align-items:center; background:#fff; border:1px solid var(--line);
+         border-radius:10px; padding:8px 10px; margin:8px 0; font-size:13px; }
+ .jump b { margin-right:4px; }
+ .jump button { font-size:12px; padding:4px 10px; border:1px solid var(--line); background:#fff; border-radius:14px; color:#1d1d1f; }
+ .jump button.go { background:#1d1d1f; color:#fff; border-color:#1d1d1f; margin-left:auto; }
  .pin .psum { font-size:12px; color:#333; margin-top:6px; }
  .legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:12px; color:var(--muted); margin:6px 2px; }
  .legend i { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:4px; }
@@ -153,10 +158,12 @@ PAGE = r'''<!DOCTYPE html>
 <div class="muted" id="updated">讀取中…</div>
 
 <section id="list-view">
+ <div class="jump" id="jump"></div>
  <div id="pins"></div>
  <div class="status" id="status"></div>
  <p class="note">阻力線（連高點）和支撐線（連低點）往右收斂。日線＋週線，範圍是上市櫃電子股（前 20 日均量 ≥ __MIN_LOTS__ 張、股價 ≥ __MIN_PRICE__）。
  方向以實際突破為準：統計上下降三角也有一半以上是向上突破。點一檔看 K 線圖。</p>
+ <div id="filters"></div>
  <div class="facet"><span class="fl">狀態</span><div class="fchips" data-key="狀態"></div></div>
  <div class="facet"><span class="fl">類型</span><div class="fchips" data-key="類型"></div></div>
  <div class="facet"><span class="fl">週期</span><div class="fchips" data-key="週期"></div></div>
@@ -263,8 +270,19 @@ function facetsView() {
   });
 }
 
+function jumpView() {             // a short bar above the pinned charts: counts + jump to the filters
+  var all = DATA.results || [];
+  var n = function (k) { return all.filter(function (r) { return r["狀態"] === k; }).length; };
+  $("jump").innerHTML = "<b>個股三角 " + all.length + " 個</b>" +
+    '<button type="button" data-jump="forming">收斂中 ' + n("forming") + "</button>" +
+    '<button type="button" data-jump="breakout_up">向上突破 ' + n("breakout_up") + "</button>" +
+    '<button type="button" data-jump="breakout_down">向下突破 ' + n("breakout_down") + "</button>" +
+    '<button type="button" class="go" data-jump="">篩選 ↓</button>';
+}
+
 function listView() {
   var sort = $("f-sort").value;
+  jumpView();
   facetsView();
   var rows = (DATA.results || []).filter(function (r) { return matches(r, null); });
   rows.sort(function (a, b) {
@@ -434,6 +452,14 @@ function route() {
 $("f-sort").addEventListener("change", listView);
 $("f-q").addEventListener("input", listView);
 document.querySelector("#list-view").addEventListener("click", function (e) {
+  var j = e.target.closest("button[data-jump]");
+  if (j) {                        // set the status filter (or keep it) and scroll to the filters
+    var v = j.getAttribute("data-jump");
+    if (v) FILTER["狀態"] = v;
+    listView();
+    $("filters").scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
   var b = e.target.closest(".fchips button");
   if (!b) return;
   FILTER[b.getAttribute("data-key")] = b.getAttribute("data-val");
