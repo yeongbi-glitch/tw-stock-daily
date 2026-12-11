@@ -1,6 +1,6 @@
 # tw-stock-daily
 
-台指期籌碼多空判斷（原 Excel「日OP」的 Python 版），GitHub Actions 每個交易日自動更新。
+台指期籌碼多空判斷，GitHub Actions 每個交易日自動更新。
 
 - 手機看：https://yeongbi-glitch.github.io/tw-stock-daily/
 - 排程：週一～五 15:07，沒更新到再 15:37、16:07 重試（台灣時間，最多 3 次）
