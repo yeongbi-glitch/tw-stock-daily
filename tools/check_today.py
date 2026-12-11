@@ -1,6 +1,6 @@
 """Should this scheduled run do the work, or is today's update already done?
 
-  python tools/check_today.py op|rev|brk
+  python tools/check_today.py op|rev|brk|opz
 
 Writes `run=true|false` (and for rev `mode=turnover` when only 周轉率 is stale)
 to $GITHUB_OUTPUT, and prints the reason. Used by the
@@ -12,6 +12,7 @@ skips itself when the page already has today's data. Manual runs never call this
        and 周轉率 built from today's TWSE data; if only 周轉率 is behind, the run
        uses mode turnover (no FinMind requests)
   brk  done when docs/brk/status.json shows OK with 行情資料日 = today
+  opz  done when docs/opz/status.json shows OK with 資料日 = today
 
 A run before the page's earliest useful time (data not out yet) is skipped:
 GitHub's own schedule has fired at 14:46, which cost a full FinMind round for rev.
@@ -31,7 +32,8 @@ TW = timezone(timedelta(hours=8))
 HOLIDAY_CHECK_AFTER = time(15, 0)
 EARLIEST = {'op': time(14, 30),       # same as op/main.py READY_AFTER
             'brk': time(15, 0),
-            'rev': time(15, 20)}     # TWSE closing quotes are always out by then
+            'rev': time(15, 20),
+            'opz': time(17, 0)}      # TAIFEX tick file is out about 16:45     # TWSE closing quotes are always out by then
 TWSE_DAY_URL = ('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX'
                 '?type=ALLBUT0999&response=json&date={}')   # same page as brk back-fill
 
@@ -74,6 +76,7 @@ CHECKS = {
     'op': op_done,
     'rev': rev_check,
     'brk': lambda today: status_done('brk', ('行情資料日',), today),
+    'opz': lambda today: status_done('opz', ('資料日',), today),
 }
 
 

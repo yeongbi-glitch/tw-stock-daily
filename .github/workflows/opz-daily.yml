@@ -1,0 +1,72 @@
+# Daily TAIFEX download for the 結算區間 page (option OI zone × futures order-flow zone).
+# Times are UTC (Taiwan = UTC+8): 17:07, retries 17:37 and 18:07 Taiwan.
+# The futures tick file (needed for 內外盤) is published about 16:45 Taiwan.
+# A retry skips itself when today's data is already in (tools/check_today.py opz).
+# Like the other pages, cron-job.org can call workflow_dispatch with inputs.auto=true.
+name: opz-daily
+
+on:
+  schedule:
+    - cron: "7,37 9 * * 1-5"
+    - cron: "7 10 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      auto:
+        description: "外部排程用（cron-job.org）：今天已更新就跳過。手動執行請保持 false"
+        type: boolean
+        default: false
+      mode:
+        description: "update = 下載並補算（第一次會回補約 30 個交易日）；build = 只重算網頁"
+        type: choice
+        options: [update, build]
+        default: update
+
+permissions:
+  contents: write
+
+concurrency:
+  group: opz-daily
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Already updated today?
+        id: check
+        if: github.event_name == 'schedule' || github.event.inputs.auto == 'true'
+        run: python3 tools/check_today.py opz
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.run != 'false'
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        if: steps.check.outputs.run != 'false'
+        run: pip install -r requirements.txt
+
+      - name: Run
+        if: steps.check.outputs.run != 'false'
+        run: python -m opz.main "${{ github.event.inputs.mode || 'update' }}"
+
+      - name: Commit results
+        if: steps.check.outputs.run != 'false'
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data docs
+          if git diff --cached --quiet; then
+            echo "nothing changed"; exit 0
+          fi
+          git commit -m "opz: update $(TZ=Asia/Taipei date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 10
+          done
+          exit 1

@@ -39,7 +39,7 @@
 | `brk/config.json` | 門檻參數 |
 | `docs/brk/index.html` | 手機網頁（自動產生） |
 
-離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr tests.test_baseline tests.test_notify tests.test_tri tests.test_idx tests.test_hs -v`
+離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr tests.test_baseline tests.test_notify tests.test_tri tests.test_idx tests.test_hs tests.test_opz -v`
 
 歷史統計不代表未來，也不是投資建議。
 
@@ -105,6 +105,19 @@
 - 參數在 `tri/config.json` 的「頭肩底」；突破紀錄與 D1～D5 追蹤在 `data/hs_signals.csv`（先到 TP1 還是失效價）
 - 參考 chasen8/head-shoulders-site 公開的定義與參數，程式自己寫；它的標準型態沒公開，所以 V4 用自訂的標準型態
 
+## 台指選擇權結算區間（opz/）
+
+每個交易日只用「當天」的期交所盤後資料，算下一個到期契約（週三、週五、月選）的區間：
+
+- OI 莊家獲利區：前日期貨收盤下方 2000 點內 Put 最大未平倉履約價 − 其結算價 ～ 上方 2000 點內 Call 最大未平倉履約價 + 其結算價（賣方損益兩平）；中心 = Max Pain
+- 內外盤獲利區：期貨逐筆以 tick rule 分外盤／內盤，依「價格方向 × 內外盤力道 × 期貨 OI 增減」四種情境定區間（新多、空單回補、新空、多單停損；方向不一致取當日高低）
+- 重疊區：兩區交集，中點 = 研究中心，縮減 = 1 − 重疊寬 ÷ OI 寬
+- 預期波動區間：前日收盤 ± 價平 Call + Put 結算價
+- 歷史比較：每個契約取結算前最後一個交易日那一列，跟期交所最後結算價比對命中與差距（顯示近 12 期）
+- 期貨逐筆期交所只保留約 30 個交易日，所以每天的結果存在 `data/opz_results.csv`，不能事後重算；第一次執行自動回補約 30 個交易日
+- 資料：optDataDown（選擇權每日行情）、futDataDown（期貨每日行情）、Daily_YYYY_MM_DD.zip（期貨逐筆，約 16:45 公布）、optIndxFSP（最後結算價）
+- 原始參考圖的 OI 區與內外盤區算法沒有公開，這裡是依文字說明自訂的透明版本，數字不會跟原圖相同；Max Pain 與原圖一致
+
 ## 手機推播（ntfy，common/notify.py）
 
 每個交易日收盤後推到手機，內容依序：
@@ -156,11 +169,12 @@
 | 台指期籌碼 op-daily | 15:07 | 15:37 | 16:07 |
 | 電子股突破 brk-daily | 15:21 | 15:51 | 16:21 |
 | 月營收選股 rev-daily | 15:31 | 16:01 | 16:31 |
+| 結算區間 opz-daily | 17:07 | 17:37 | 18:07 |
 
 - 三個 workflow 各自獨立，同時執行，不會互相取消
 - 每次排程先跑 `tools/check_today.py`：今天的資料已經更新就直接結束（幾秒），所以重試只在沒更新到時才真的下載
 - 平日休市（颱風、補假）15:00 後證交所查無當日資料 → 視為已完成，不浪費下載額度
-- 太早觸發（GitHub 排程曾在 14:46 跑）直接跳過：op 14:30、brk 15:00、rev 15:20 之前不執行
+- 太早觸發（GitHub 排程曾在 14:46 跑）直接跳過：op 14:30、brk 15:00、rev 15:20、opz 17:00 之前不執行
 - rev：股價／法人已是今天但周轉率還是前一天（證交所法人資料 12/04 約 16:00 才公布）→ 重試只跑 `turnover` 模式，不用 FinMind 額度
 - 手動 Run workflow 不檢查，一律執行
 - GitHub 排程本身可能延遲或漏跑，Actions 頁面看得到標示 Scheduled 的執行紀錄
@@ -169,7 +183,7 @@
 
 GitHub 排程對這個 repo 一直沒有觸發，所以改由 cron-job.org 在上表時間呼叫 Run workflow：
 
-- POST `https://api.github.com/repos/yeongbi-glitch/tw-stock-daily/actions/workflows/<op-daily|brk-daily|rev-daily>.yml/dispatches`
+- POST `https://api.github.com/repos/yeongbi-glitch/tw-stock-daily/actions/workflows/<op-daily|brk-daily|rev-daily|opz-daily>.yml/dispatches`
 - Header：`Accept: application/vnd.github+json`、`Authorization: Bearer <token>`、`X-GitHub-Api-Version: 2022-11-28`
 - Body：`{"ref":"main","inputs":{"auto":"true"}}`（auto = 今天已更新就跳過；成功回應 HTTP 204）
 - Token：fine-grained，只限本 repo，權限只開 Actions: Read and write；到期前要換新
