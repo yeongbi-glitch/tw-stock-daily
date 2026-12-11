@@ -1,43 +1,10 @@
-== https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST?date=20261101&response=json
-status 200 ctype application/json;charset=UTF-8
-{"stat":"OK","title":"115年11月 發行量加權股價指數歷史資料","date":"20261101","fields":["日期","開盤指數","最高指數","最低指數","收盤指數"],"data":[["115/11/02","45,034.53","45,156.17","44,399.10","44,920.14"],["115/11/03","44,481.59","44,614.64","43,191.58","43,307.54"],["115/11/04","43,449.45","43,741.54","41,855.82","42,948.91"],["115/11/05","42,666.13","42,873.81","41,513.57","41,574.72"],["115/11/06","38,915.76","40,435.83","37,837.05","39,701.64"],["115/11/09","40,347.28","42,349.36","40,347.28","41,661.70"],["115/11/10","42,130.33","43,135.92","41,930.03","42,711.92"],["115/11/11","43,135.76","44,257.15","42,708.05","44,257.15"],["115/11/12","44,180.46","44,525.24","42,943.50","43,091.87"],["115/11/13","43,719.75","44,489.48","43,534.12","43,675.12"],["115/11/16","43,512.42","43,512.42","41,040.08","41,040.08"],["115/11/17","40,546.64","41,533.84","39,786.45","40,092.11"],["115/11/18","40,720.09","40,938.20","39,
-== https://www.twse.com.tw/indicesReport/MI_5MINS_HIST?response=json&date=20261101
-status 200 ctype application/json;charset=UTF-8
-{"stat":"OK","title":"115年11月 發行量加權股價指數歷史資料","date":"20261101","fields":["日期","開盤指數","最高指數","最低指數","收盤指數"],"data":[["115/11/02","45,034.53","45,156.17","44,399.10","44,920.14"],["115/11/03","44,481.59","44,614.64","43,191.58","43,307.54"],["115/11/04","43,449.45","43,741.54","41,855.82","42,948.91"],["115/11/05","42,666.13","42,873.81","41,513.57","41,574.72"],["115/11/06","38,915.76","40,435.83","37,837.05","39,701.64"],["115/11/09","40,347.28","42,349.36","40,347.28","41,661.70"],["115/11/10","42,130.33","43,135.92","41,930.03","42,711.92"],["115/11/11","43,135.76","44,257.15","42,708.05","44,257.15"],["115/11/12","44,180.46","44,525.24","42,943.50","43,091.87"],["115/11/13","43,719.75","44,489.48","43,534.12","43,675.12"],["115/11/16","43,512.42","43,512.42","41,040.08","41,040.08"],["115/11/17","40,546.64","41,533.84","39,786.45","40,092.11"],["115/11/18","40,720.09","40,938.20","39,
-== https://www.twse.com.tw/exchangeReport/MI_5MINS_HIST?response=json&date=20261101
-status 200 ctype text/html
-<!DOCTYPE html>
-<html lang="zh-Hant-tw">
-<head>
-
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>404</title>
-<meta name="layout" content="blank"/>
-  <link href="/res/css/error.css?fQP1" rel="stylesheet">
-</head>
-<body class="">
-
-  <article class="error-box">
-    <h1 class="twse-logo">
-        <i class="font-icon font-icon-title2-zh" style="font-size:1.5rem"></i>
-    </h1>
-    <div class="text">
-        <p>
-            æ­¤ç¶²é ä¸å­å¨ è«åå°æ¬å¬å¸ <a href="/zh">é¦é </a>,æ¥æ¾æ¨æéè¦çè³è¨ <br><br>
-            This page does not exist. Please return to our <a href="/en">homepage</a> to find the information you need.
-        </p>
-    </div>
-  </article>
-  
-
-
-</body>
-</html>
-== https://openapi.twse.com.tw/v1/indicesReport/MI_5MINS_HIST
-status 200 ctype application/json
-[
-{"Date":"1151201","OpeningIndex":"41118.57","HighestIndex":"42291.20","LowestIndex":"41118.57","ClosingIndex":"41540.04"},
-{"Date":"1151202","OpeningIndex":"42262.38","HighestIndex":"42655.36","LowestIndex":"40884.15","ClosingIndex":"41252.01"},
-{"Date":"1151203","OpeningIndex":"41212.15","HighestIndex":"42212.98","LowestIndex":"41034.21","ClosingIndex":"42043.09"},
-{"Date":"1151204","OpeningIndex":"42348.64","HighestIndex":"42466.63","LowestIndex":"40937.90","ClosingIndex":"40963.46"}]
+200  12166636 txo.csv text/html;charset=MS950
+200     44873 tx.csv text/html;charset=MS950
+200    299098 fsp_opt.html text/html;charset=UTF-8
+200       402 fsp_fut.html text/html
+200   3577356 Daily_2026_11_19.zip application/zip
+200   1997364 Daily_2026_11_24.zip application/zip
+200   2613081 Daily_2026_12_01.zip application/zip
+200   2461325 Daily_2026_12_03.zip application/zip
+200   2674766 Daily_2026_12_08.zip application/zip
+200   2663309 Daily_2026_12_10.zip application/zip
