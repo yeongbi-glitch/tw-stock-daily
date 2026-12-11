@@ -153,7 +153,7 @@ def render(rows, status, cfg, now, base=None):
  .bar i {{ display:block; height:100%; }} .b1 {{ background:#e57373; }} .b2 {{ background:#b0bec5; }}
  ol.rules {{ font-size:13px; padding-left:20px; }} ol.rules li {{ margin:6px 0; }}
 </style></head><body><main>
-<nav><a href="../">← 台指期籌碼</a><a href="../rev/">月營收選股</a><a href="../brk/">電子股突破</a><a href="../tri/">三角收斂</a><a href="#today">今日</a><a href="#hist">歷史</a><a href="#stats">統計</a><a href="#rules">規則</a></nav>
+<nav><a href="../">← 台指期籌碼</a><a href="../rev/">月營收選股</a><a href="../brk/">電子股突破</a><a href="../tri/">三角收斂</a><a href="../opz/">結算區間</a><a href="#today">今日</a><a href="#hist">歷史</a><a href="#stats">統計</a><a href="#rules">規則</a></nav>
 <h1>電子股技術篩選</h1>
 <div class="muted">頁面更新 {now.strftime("%Y-%m-%d %H:%M")}（台灣時間）</div>
 <div class="status{' fail' if fail else ''}">

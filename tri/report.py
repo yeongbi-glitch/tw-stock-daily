@@ -163,7 +163,7 @@ PAGE = r'''<!DOCTYPE html>
 </style>
 <script src="__LWC__" crossorigin="anonymous"></script>
 </head><body><main>
-<nav><a href="../">← 台指期籌碼</a><a href="../rev/">月營收選股</a><a href="../brk/">電子股突破</a><a href="../scr/">技術篩選</a><a href="#track">突破追蹤</a></nav>
+<nav><a href="../">← 台指期籌碼</a><a href="../rev/">月營收選股</a><a href="../brk/">電子股突破</a><a href="../scr/">技術篩選</a><a href="../opz/">結算區間</a><a href="#track">突破追蹤</a></nav>
 <h1>電子股收斂三角／頭肩底</h1>
 <div class="muted" id="updated">讀取中…</div>
 <div class="modes" id="modes"><button type="button" data-mode="tri" aria-pressed="true">三角收斂</button><button type="button" data-mode="hs" aria-pressed="false">頭肩底</button></div>
