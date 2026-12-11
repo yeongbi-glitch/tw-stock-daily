@@ -177,7 +177,11 @@ class Daily(Base):
         self.assertEqual(reason, 'sent 3 message(s)')
         self.assertEqual([m['title'][:4] for m in sent], ['台股盤後', '型態偵測', '月營收選'])
         self.assertEqual(sent[0]['topic'], CFG['ntfy主題'])
-        self.assertEqual([a['label'] for a in sent[0]['actions']], ['突破', '技術篩選', '月營收'])
+        self.assertEqual([a['label'] for a in sent[0]['actions']], ['突破', '技術篩選', '結算區間'])
+        self.assertEqual(sent[0]['actions'][2]['url'], CFG['網頁'] + 'opz/')
+        self.assertEqual([a['label'] for a in sent[1]['actions']], ['三角收斂', '技術篩選', '結算區間'])
+        self.assertEqual([a['label'] for a in sent[2]['actions']], ['月營收', '突破', '結算區間'])
+        self.assertTrue(all(len(m['actions']) <= 3 for m in sent))     # ntfy limit
         self.assertEqual(sent[0]['click'], CFG['網頁'])        # tapping opens the 台指期 page
         reason, sent = self.run_daily({'op': True, 'brk': True, 'rev': True}, NOW)
         self.assertTrue(reason.startswith('already sent'))

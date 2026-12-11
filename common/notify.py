@@ -327,6 +327,20 @@ def build_messages(cfg, done=None):
     return day, messages
 
 
+# Buttons per message (ntfy shows at most 3), chosen by the message's first tag.
+BUTTONS = {
+    'chart_with_upwards_trend': [('突破', 'brk/'), ('技術篩選', 'scr/'), ('結算區間', 'opz/')],
+    'triangular_ruler': [('三角收斂', 'tri/'), ('技術篩選', 'scr/'), ('結算區間', 'opz/')],
+    'memo': [('月營收', 'rev/'), ('突破', 'brk/'), ('結算區間', 'opz/')],
+}
+DEFAULT_BUTTONS = BUTTONS['chart_with_upwards_trend']
+
+
+def buttons_for(tags):
+    """[(label, page path)] for a message; at most 3 (ntfy limit)."""
+    return BUTTONS.get(tags[0] if tags else '', DEFAULT_BUTTONS)[:3]
+
+
 def send(cfg, title, body, tags):
     """POST one message as JSON (UTF-8 safe). Returns True on HTTP 200."""
     topic = str(cfg.get('ntfy主題') or '').strip()
@@ -338,9 +352,8 @@ def send(cfg, title, body, tags):
     payload = {'topic': topic, 'title': title, 'message': body, 'tags': tags,
                'priority': int(cfg.get('優先度', 3)), 'click': page,
                # ntfy allows 3 buttons; tapping the notification itself opens the 台指期 page
-               'actions': [{'action': 'view', 'label': '突破', 'url': page + 'brk/'},
-                           {'action': 'view', 'label': '技術篩選', 'url': page + 'scr/'},
-                           {'action': 'view', 'label': '月營收', 'url': page + 'rev/'}]}
+               'actions': [{'action': 'view', 'label': label, 'url': page + path}
+                           for label, path in buttons_for(tags)]}
     req = urllib.request.Request(base, data=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
                                  headers={'Content-Type': 'application/json'}, method='POST')
     try:
