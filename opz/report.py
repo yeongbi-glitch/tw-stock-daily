@@ -219,14 +219,67 @@ td:first-child,th:first-child{text-align:left}
 .nav{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;margin:4px 4px 6px}
 .nav a{color:#0a66c2;text-decoration:none}
 .status{font-size:12px;color:var(--mute);margin:0 4px 10px}
+.alert .dir{font-size:24px;font-weight:700;margin:2px 0}
+.alert .dir.up{color:#e5484d}.alert .dir.down{color:#2a9d83}.alert .dir.flat{color:var(--mute)}
+.alert .zone{font-size:17px;font-weight:600;margin:2px 0 6px}
+.alert .chg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
+.alert .chg b.up{color:#e5484d}.alert .chg b.down{color:#2a9d83}
 """
 
 
 NAV = ('<nav class="nav"><a href="../">← 台指期籌碼</a><a href="../rev/">月營收選股</a><a href="../brk/">電子股突破</a>'
-       '<a href="../scr/">技術篩選</a><a href="../tri/">三角收斂</a><a href="#lock">下一期</a><a href="#hist">歷史</a></nav>')
+       '<a href="../scr/">技術篩選</a><a href="../tri/">三角收斂</a><a href="#alert">移動提醒</a><a href="#lock">下一期</a><a href="#hist">歷史</a></nav>')
 
 
-def render(history, lock, status, title='台指選擇權結算區間'):
+def _delta(name, v):
+    cls = 'up' if v > 0 else 'down' if v < 0 else ''
+    return f'<span>{escape(name)} <b class="{cls}">{v:+,.0f}</b></span>'
+
+
+def zone_text(sh):
+    """提醒區間的一行文字（網頁與推播共用）。"""
+    z = sh.zone
+    if sh.direction == 'up':
+        return f'上看 {_fmt(z.lo)} ～ {_fmt(z.hi)}（Call 牆 {_fmt(sh.target)}）'
+    if sh.direction == 'down':
+        return f'下看 {_fmt(z.lo)} ～ {_fmt(z.hi)}（Put 牆 {_fmt(sh.target)}）'
+    return f'區間 {_fmt(z.lo)} ～ {_fmt(z.hi)}'
+
+
+def stats_text(st):
+    if not st.n_next and not st.n_settle:
+        return '過去尚無往上／往下的判斷紀錄'
+    parts = []
+    if st.n_next:
+        parts.append(f'隔天方向一致 {st.hit_next}/{st.n_next}')
+    if st.n_settle:
+        parts.append(f'結算方向一致 {st.hit_settle}/{st.n_settle}、落在提醒區間 {st.in_zone}/{st.n_settle}')
+    return '過去判斷：' + '；'.join(parts)
+
+
+def alert_card(sh, st):
+    """區間移動提醒卡片。"""
+    if sh is None:
+        return ''
+    r = sh.today
+    cls = sh.direction or 'flat'
+    head = f'{escape(r.label)}（{r.expiry:%m/%d} 結算）· {r.trade_day:%m/%d} 比前一交易日'
+    chg = ''
+    if sh.prev is not None:
+        chg = ('<div class="chg">' + _delta('Call 牆', sh.d_call) + _delta('Put 牆', sh.d_put)
+               + _delta('Max Pain', sh.d_mp) + '</div>')
+    exp = ''
+    if r.expected is not None:
+        exp = f'<p class="note">預期波動 {_fmt(r.expected.lo)} ～ {_fmt(r.expected.hi)}（收盤 ± 價平權利金）</p>'
+    notes = ''.join(f'<p class="note">{escape(n)}</p>' for n in sh.notes)
+    return (f'<section class="card alert" id="alert"><h2>區間移動提醒</h2>'
+            f'<p class="note">{head}</p><div class="dir {cls}">{escape(sh.label)}</div>'
+            f'<div class="zone">{escape(zone_text(sh))}</div>{chg}{exp}{notes}'
+            f'<p class="note">{escape(stats_text(st))}。判斷：Call 牆、Put 牆、Max Pain 三項中至少兩項同向移動。'
+            '命中率在五成上下時等於沒有預測力；僅供參考，不構成交易建議。</p></section>')
+
+
+def render(history, lock, status, title='台指選擇權結算區間', alert=''):
     """history: 已結算的 Result list（含 settle）；lock: 最新一天的 Result；status: 狀態字串。"""
     legend = (f'<div class="legend"><span><i style="background:{C_OI}"></i>OI莊家獲利區</span>'
               f'<span><i style="background:{C_FLOW}"></i>內外盤獲利區</span>'
@@ -250,6 +303,7 @@ def render(history, lock, status, title='台指選擇權結算區間'):
 <h1>{escape(title)}</h1>
 <p class="sub">{sub}</p>
 <p class="status">{escape(status)}</p>
+{alert}
 <section class="card" id="lock">{lock_html}</section>
 <section class="card" id="hist"><h2>近 {len(history)} 期雙模型籌碼重疊比較</h2>{hist_html}</section>
 <section class="card foot">

@@ -13,7 +13,7 @@ import os
 import sys
 from datetime import date, datetime, time, timedelta, timezone
 
-from . import fetch, model, report
+from . import fetch, model, report, shift
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
 RESULTS = os.path.join(ROOT, 'data', 'opz_results.csv')
@@ -187,13 +187,19 @@ def update():
     filled = fill_settlements(rows, fetch.fetch_fsp())
     save(rows)
     print(f'added {added} day(s), settlements filled {filled}' + (f'; stopped: {stop}' if stop else ''))
-    build(stop)
+    sh, st = build(stop)
+    notify(sh, st)
 
 
 # ------------------------------------------------------------------ 網頁
+def all_results(rows):
+    """CSV 列 → 依日期排序的 Result list（略過休市）。"""
+    return [r for r in (from_row(x) for _, x in sorted(rows.items())) if r is not None]
+
+
 def pick(rows, periods=HISTORY_PERIODS):
     """(歷史 list, 最新一天)。歷史：每契約取到期日前最後一天、且已有結算價者。"""
-    results = [r for r in (from_row(x) for _, x in sorted(rows.items())) if r is not None]
+    results = all_results(rows)
     last_by_code = {}
     for r in results:
         if r.trade_day < r.expiry:
@@ -204,17 +210,72 @@ def pick(rows, periods=HISTORY_PERIODS):
 
 
 def build(stop=''):
+    """重建網頁；回傳 (最新一天的 Shift 或 None, 歷史 Stats) 給推播用。"""
     rows = load()
     hist, lock = pick(rows)
+    results = all_results(rows)
+    shifts = shift.series(results)
+    sh = shifts[-1] if shifts else None
+    st = shift.stats(shifts, results)
     now = datetime.now(TW)
     data_day = lock.trade_day.isoformat() if lock else ''
     status = f'資料日 {data_day}　·　頁面更新 {now:%Y-%m-%d %H:%M}（台灣時間）' + (f'　·　{stop}' if stop else '')
     os.makedirs(DOCS, exist_ok=True)
     with open(os.path.join(DOCS, 'index.html'), 'w', encoding='utf-8') as f:
-        f.write(report.render(hist, lock, status))
+        f.write(report.render(hist, lock, status, alert=report.alert_card(sh, st)))
     with open(os.path.join(DOCS, 'status.json'), 'w', encoding='utf-8') as f:
         json.dump({'結果': 'OK' if not stop else f'OK（{stop}）', '資料日': data_day,
                    '更新時間': now.strftime('%Y-%m-%d %H:%M')}, f, ensure_ascii=False, indent=1)
+    return sh, st
+
+
+# ------------------------------------------------------------------ 推播
+NOTIFIED_FILE = 'notified.json'                     # docs/opz/ 下；已推播的資料日（重試時不重複推）
+NOTIFY_TAG = 'dart'
+
+
+def message(sh, st):
+    """(標題, 內文)。"""
+    r = sh.today
+    title = f'結算區間 {r.trade_day:%m/%d}｜{r.label} {sh.label}'
+    lines = [f'{r.label}（{r.expiry:%m/%d} 結算）{sh.label}', report.zone_text(sh)]
+    if sh.prev is not None:
+        lines.append(f'Call 牆 {sh.d_call:+,.0f}、Put 牆 {sh.d_put:+,.0f}、Max Pain {sh.d_mp:+,.0f}')
+    if r.expected is not None:
+        lines.append(f'預期波動 {r.expected.lo:,.0f} ～ {r.expected.hi:,.0f}')
+    if r.overlap is not None:
+        lines.append(f'重疊區 {r.overlap.lo:,.0f} ～ {r.overlap.hi:,.0f}')
+    lines += sh.notes
+    lines += [report.stats_text(st), '統計整理，不是投資建議。']
+    return title, '\n'.join(lines)
+
+
+def notify(sh, st, now=None, send=None):
+    """當天資料算好後推一則；同一資料日只推一次。回傳原因字串。"""
+    from common import notify as ntfy                 # 只在推播時載入
+    cfg = ntfy.load_config()
+    if not cfg.get('啟用') or not cfg.get('推播結算區間', True):
+        return 'disabled'
+    if sh is None:
+        return 'no data'
+    now = now or datetime.now(TW)
+    day = sh.today.trade_day.isoformat()
+    if day != now.date().isoformat():
+        return f'data day {day} is not today'
+    done, path = {}, os.path.join(DOCS, NOTIFIED_FILE)
+    if os.path.exists(path):
+        with open(path, encoding='utf-8') as f:
+            done = json.load(f)
+    if done.get('資料日') == day:
+        return f'already sent {day}'
+    title, body = message(sh, st)
+    ok = (send or ntfy.send)(cfg, title, body, [NOTIFY_TAG])
+    if ok:
+        os.makedirs(DOCS, exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump({'資料日': day, '時間': now.strftime('%Y-%m-%d %H:%M')}, f, ensure_ascii=False)
+    print(f'opz notify: {"sent" if ok else "failed"} {title}')
+    return 'sent' if ok else 'failed'
 
 
 def main(argv):

@@ -332,6 +332,7 @@ BUTTONS = {
     'chart_with_upwards_trend': [('突破', 'brk/'), ('技術篩選', 'scr/'), ('結算區間', 'opz/')],
     'triangular_ruler': [('三角收斂', 'tri/'), ('技術篩選', 'scr/'), ('結算區間', 'opz/')],
     'memo': [('月營收', 'rev/'), ('突破', 'brk/'), ('結算區間', 'opz/')],
+    'dart': [('結算區間', 'opz/'), ('台指期', ''), ('技術篩選', 'scr/')],     # opz-daily 的區間移動提醒
 }
 DEFAULT_BUTTONS = BUTTONS['chart_with_upwards_trend']
 
