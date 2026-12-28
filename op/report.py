@@ -80,12 +80,12 @@ def render(rows, p, now):
         f'<td>{r["A"].strftime("%m/%d")}</td>'
         f'<td class="num">{fmt(r["B"])}</td>'
         f'<td class="num {tone(r["C"])}">{fmt(r["AF"])}</td>'
+        f'<td class="num">{fmt(r["O"])}～{fmt(r["P"])}</td>'
         f'<td>{chip(r["Q"])}</td>'
         f'<td>{chip(r["D"])}</td>'
         f'<td>{chip(r["E"])}</td>'
         f'<td class="num">{fmt(r["F"])}</td>'
         f'<td class="num">{fmt(r["S"], 2)}</td>'
-        f'<td class="num">{fmt(r["O"])}～{fmt(r["P"])}</td>'
         f'<td class="num g">{fmt(r["I"])}</td>'
         f'<td class="num">{fmt(r["J"])}</td>'
         f'<td class="num">{fmt(r["K"], 1)}</td>'
@@ -181,9 +181,9 @@ def render(rows, p, now):
   <h2>近 {RECENT_DAYS} 個交易日</h2>
   <div class="scroll"><table class="recent">
     <tr><th rowspan="2">日期</th><th rowspan="2" class="num">收盤</th><th rowspan="2" class="num">漲跌</th>
+        <th rowspan="2" class="num">區間 低～高</th>
         <th rowspan="2">強化版方向</th><th rowspan="2">KD</th><th rowspan="2">均線</th>
         <th rowspan="2" class="num">外資淨部位</th><th rowspan="2" class="num">PCR</th>
-        <th rowspan="2" class="num">區間 低～高</th>
         <th colspan="3" class="grp g">外資買權</th><th colspan="3" class="grp g">外資賣權</th></tr>
     <tr><th class="num g">口數</th><th class="num">金額</th><th class="num">成本</th>
         <th class="num g">口數</th><th class="num">金額</th><th class="num">成本</th></tr>
