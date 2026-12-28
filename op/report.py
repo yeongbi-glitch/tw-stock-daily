@@ -85,6 +85,13 @@ def render(rows, p, now):
         f'<td>{chip(r["E"])}</td>'
         f'<td class="num">{fmt(r["F"])}</td>'
         f'<td class="num">{fmt(r["S"], 2)}</td>'
+        f'<td class="num">{fmt(r["O"])}～{fmt(r["P"])}</td>'
+        f'<td class="num g">{fmt(r["I"])}</td>'
+        f'<td class="num">{fmt(r["J"])}</td>'
+        f'<td class="num">{fmt(r["K"], 1)}</td>'
+        f'<td class="num g">{fmt(r["L"])}</td>'
+        f'<td class="num">{fmt(r["M"])}</td>'
+        f'<td class="num">{fmt(r["N"], 1)}</td>'
         '</tr>'
         for r in reversed(rows[-RECENT_DAYS:]))
 
@@ -128,6 +135,11 @@ def render(rows, p, now):
   .num {{ text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }}
   .scroll {{ overflow-x:auto; -webkit-overflow-scrolling:touch; }}
   .scroll table {{ min-width:640px; }}
+  .scroll table.recent {{ min-width:1180px; overflow:visible; border-collapse:separate; border-spacing:0; }}
+  table.recent td:first-child, table.recent tr:first-child th:first-child {{ position:sticky; left:0; background:#fff; z-index:1; }}
+  table.recent tr:first-child th:first-child {{ background:#f5f5f5; }}
+  table.recent th.grp {{ text-align:center; border-bottom:1px solid var(--line); }}
+  table.recent .g {{ border-left:1px solid var(--line); }}
   .chip {{ display:inline-block; padding:2px 7px; border-radius:6px; font-size:12px; white-space:nowrap; }}
   .chip.up, .verdict.up {{ color:var(--up); }} .chip.up {{ background:var(--upbg); }}
   .chip.down, .verdict.down {{ color:var(--down); }} .chip.down {{ background:var(--downbg); }}
@@ -167,11 +179,17 @@ def render(rows, p, now):
   <table>{extra_rows}</table>
 
   <h2>近 {RECENT_DAYS} 個交易日</h2>
-  <div class="scroll"><table>
-    <tr><th>日期</th><th class="num">收盤</th><th class="num">漲跌</th><th>強化版方向</th><th>KD</th>
-        <th>均線</th><th class="num">外資淨部位</th><th class="num">PCR</th></tr>
+  <div class="scroll"><table class="recent">
+    <tr><th rowspan="2">日期</th><th rowspan="2" class="num">收盤</th><th rowspan="2" class="num">漲跌</th>
+        <th rowspan="2">強化版方向</th><th rowspan="2">KD</th><th rowspan="2">均線</th>
+        <th rowspan="2" class="num">外資淨部位</th><th rowspan="2" class="num">PCR</th>
+        <th rowspan="2" class="num">區間 低～高</th>
+        <th colspan="3" class="grp g">外資買權</th><th colspan="3" class="grp g">外資賣權</th></tr>
+    <tr><th class="num g">口數</th><th class="num">金額</th><th class="num">成本</th>
+        <th class="num g">口數</th><th class="num">金額</th><th class="num">成本</th></tr>
     {recent}
   </table></div>
+  <div class="note">買權／賣權為外資臺指選擇權未平倉淨口數與淨金額（千元）；成本 = 金額 × 20 ÷ 口數（點）。區間：低 = 收盤 − 買權成本，高 = 收盤 + 賣權成本。表格可左右滑動。</div>
 
   <h2>隔日命中率</h2>
   <table>
