@@ -3,6 +3,7 @@
 台指期籌碼多空判斷，GitHub Actions 每個交易日自動更新。
 
 - 手機看：https://yeongbi-glitch.github.io/tw-stock-daily/
+- 「近 20 個交易日」表格：收盤、漲跌、強化版方向、KD、均線、外資淨部位、PCR、區間 低～高、外資臺指選擇權未平倉買權／賣權的口數、金額（千元）、成本；可左右滑動，日期欄固定
 - 排程：週一～五 15:07，沒更新到再 15:37、16:07 重試（台灣時間，最多 3 次）
 - 手動執行：Actions → op-daily → Run workflow
   - `update`：下載還沒有的交易日
@@ -39,7 +40,7 @@
 | `brk/config.json` | 門檻參數 |
 | `docs/brk/index.html` | 手機網頁（自動產生） |
 
-離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr tests.test_baseline tests.test_notify tests.test_tri tests.test_idx tests.test_hs tests.test_opz -v`
+離線測試：`python -m unittest tests.test_brk tests.test_levels tests.test_rev_levels tests.test_scr tests.test_baseline tests.test_notify tests.test_tri tests.test_idx tests.test_hs tests.test_opz tests.test_op_report -v`
 
 歷史統計不代表未來，也不是投資建議。
 
