@@ -190,6 +190,7 @@ class TestPipeline(unittest.TestCase):
                 self.assertIn('下一期結算模型 · 12F2', page)
                 self.assertIn('近 1 期雙模型籌碼重疊比較', page)
                 self.assertIn('預期波動', page)
+                self.assertIn('區間移動提醒', page)
                 self.assertIn('"資料日": "2026-12-10"',
                               open(os.path.join(main.DOCS, 'status.json'), encoding='utf-8').read())
             finally:
@@ -198,3 +199,86 @@ class TestPipeline(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# ------------------------------------------------------------------ 區間移動提醒
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from opz import shift  # noqa: E402
+
+
+def res(day, call_k, put_k, mp, close=39000, contract='202612F2', settle=None, straddle=400):
+    return oz.Result(trade_day=day, contract=contract, expiry=date(2026, 12, 11),
+                     oi_zone=oz.Zone(put_k - 20, call_k + 20), center=mp,
+                     call_k=call_k, call_k2=call_k, put_k=put_k, put_k2=put_k,
+                     flow_zone=oz.Zone(close - 100, close + 100), regime='mixed', buy_ratio=0.5,
+                     fut_close=close, fut_oi_chg=0, atm=close, straddle=straddle, settle=settle)
+
+
+class TestShift(unittest.TestCase):
+    D1, D2, D3 = date(2026, 12, 8), date(2026, 12, 9), date(2026, 12, 10)
+
+    def test_up_down_flat_and_roll(self):
+        a = res(self.D1, 39500, 38500, 38800)
+        fl = shift.compare(a, res(self.D2, 39800, 38700, 38700))       # 兩牆上移 +2、MP 下移 −1 → 合計 +1
+        self.assertEqual(fl.direction, shift.FLAT)
+        up = shift.compare(a, res(self.D2, 39800, 38700, 38900))
+        self.assertEqual((up.direction, up.d_call, up.d_put, up.d_mp), (shift.UP, 300, 200, 100))
+        self.assertEqual((up.zone.lo, up.zone.hi, up.target), (39000, 39820, 39800))
+        dn = shift.compare(a, res(self.D2, 39500, 38000, 38500))         # Call 不變、Put 與 MP 下
+        self.assertEqual((dn.direction, dn.zone.lo, dn.zone.hi, dn.target), (shift.DOWN, 37980, 39000, 38000))
+        fl = shift.compare(a, res(self.D2, 39500, 38500, 38800))
+        self.assertEqual((fl.direction, fl.zone.lo, fl.zone.hi), (shift.FLAT, 38600, 39400))   # 預期波動
+        roll = shift.compare(a, res(self.D2, 39800, 38700, 38900, contract='202612W3'))
+        self.assertIsNone(roll.direction)
+        self.assertIsNone(shift.compare(None, a).direction)
+
+    def test_stats(self):
+        rs = [res(self.D1, 39500, 38500, 38800, close=39000),
+              res(self.D2, 39800, 38700, 38900, close=39100, settle=39500),   # 往上；隔天 39300 ↑；結算 ↑ 且在區間
+              res(self.D3, 39500, 38300, 38600, close=39300, settle=38000)]   # 往下；無隔天；結算 ↓，不在區間
+        st = shift.stats(shift.series(rs), rs)
+        self.assertEqual((st.n_next, st.hit_next), (1, 1))
+        self.assertEqual((st.n_settle, st.hit_settle, st.in_zone), (2, 2, 1))
+
+
+class TestNotify(unittest.TestCase):
+    TW = timezone(timedelta(hours=8))
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = main.DOCS
+        main.DOCS = self.tmp.name
+        a = res(date(2026, 12, 9), 39500, 38500, 38800)
+        b = res(date(2026, 12, 10), 39800, 38700, 38900)
+        self.sh = shift.compare(a, b)
+        self.st = shift.Stats(n_next=4, hit_next=2)
+        self.sent = []
+
+    def tearDown(self):
+        main.DOCS = self.old
+        self.tmp.cleanup()
+
+    def fake_send(self, cfg, title, body, tags):
+        self.sent.append((title, body, tags))
+        return True
+
+    def test_message(self):
+        title, body = main.message(self.sh, self.st)
+        self.assertEqual(title, '結算區間 12/10｜12F2 ▲ 往上')
+        self.assertIn('上看 39,000 ～ 39,820（Call 牆 39,800）', body)
+        self.assertIn('Call 牆 +300、Put 牆 +200、Max Pain +100', body)
+        self.assertIn('隔天方向一致 2/4', body)
+
+    def test_sends_once_and_only_for_today(self):
+        now = datetime(2026, 12, 10, 17, 8, tzinfo=self.TW)
+        self.assertEqual(main.notify(self.sh, self.st, now, self.fake_send), 'sent')
+        self.assertEqual(self.sent[0][2], ['dart'])
+        self.assertTrue(main.notify(self.sh, self.st, now, self.fake_send).startswith('already sent'))
+        later = datetime(2026, 12, 11, 9, 0, tzinfo=self.TW)
+        self.assertTrue(main.notify(self.sh, self.st, later, self.fake_send).startswith('data day'))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_buttons(self):
+        from common import notify as ntfy
+        self.assertEqual([b[0] for b in ntfy.buttons_for(['dart'])], ['結算區間', '台指期', '技術篩選'])
